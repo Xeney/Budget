@@ -62,21 +62,31 @@ fun PersonDebtFormSheet(
     val scope = rememberCoroutineScope()
     val isEdit = existing != null
     val today = remember { LocalDate.now() }
-    var direction by remember { mutableStateOf(existing?.direction ?: initialDirection) }
-    var personName by remember { mutableStateOf(existing?.personName ?: "") }
-    var note by remember { mutableStateOf(existing?.note ?: "") }
-    var principalText by remember { mutableStateOf(existing?.let { Money.toInput(it.principalBalance) } ?: "") }
-    var rateText by remember {
-        mutableStateOf(existing?.let { Money.formatRate(it.annualRateBp).removeSuffix("%") } ?: "")
-    }
-    var mode by remember { mutableStateOf(existing?.mode ?: PersonDebtMode.ANNUITY) }
-    var startDate by remember { mutableStateOf(existing?.startDate ?: today) }
-    var nextDate by remember { mutableStateOf(existing?.nextPaymentDate ?: today.plusMonths(1)) }
-    var endDate by remember { mutableStateOf(existing?.endDate ?: today.plusMonths(12)) }
+    val startDirection = existing?.direction ?: initialDirection
+    val initialName = existing?.personName ?: ""
+    val initialNote = existing?.note ?: ""
+    val initialPrincipalText = existing?.let { Money.toInput(it.principalBalance) } ?: ""
+    val initialRateText = existing?.let { Money.formatRate(it.annualRateBp).removeSuffix("%") } ?: ""
+    val initialMode = existing?.mode ?: PersonDebtMode.ANNUITY
+    val initialStartDate = existing?.startDate ?: today
+    val initialNextDate = existing?.nextPaymentDate ?: today.plusMonths(1)
+    val initialEndDate = existing?.endDate ?: today.plusMonths(12)
+    var direction by remember { mutableStateOf(startDirection) }
+    var personName by remember { mutableStateOf(initialName) }
+    var note by remember { mutableStateOf(initialNote) }
+    var principalText by remember { mutableStateOf(initialPrincipalText) }
+    var rateText by remember { mutableStateOf(initialRateText) }
+    var mode by remember { mutableStateOf(initialMode) }
+    var startDate by remember { mutableStateOf(initialStartDate) }
+    var nextDate by remember { mutableStateOf(initialNextDate) }
+    var endDate by remember { mutableStateOf(initialEndDate) }
     var moveMoney by remember { mutableStateOf(false) }
     var datePicker by remember { mutableStateOf<DebtDateField?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    val dirty = direction != startDirection || personName != initialName || note != initialNote ||
+        principalText != initialPrincipalText || rateText != initialRateText || mode != initialMode ||
+        startDate != initialStartDate || nextDate != initialNextDate || endDate != initialEndDate || moveMoney
 
     val principal = Money.parseKopecks(principalText)
     val rateBp: Long? = if (rateText.isBlank()) 0L else Money.bpFromPercentInput(rateText)
@@ -99,7 +109,8 @@ fun PersonDebtFormSheet(
 
     AppBottomSheet(
         title = if (isEdit) "Изменить долг" else "Новый долг человеку",
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        hasUnsavedChanges = dirty
     ) {
         if (isEdit) {
             Text(
@@ -330,18 +341,18 @@ fun PersonDebtPaySheet(
     val isPay = debt.direction == DebtDirection.OWED_BY_ME
     val isAtEnd = debt.mode == PersonDebtMode.AT_END
     val today = remember { LocalDate.now() }
-    var paidDate by remember { mutableStateOf(today) }
     val initialDefaults = remember(state, today) { PersonDebtEngine.paymentDefaults(state, today) }
-    var amountText by remember {
-        mutableStateOf(
-            Money.toInput(
-                if (isAtEnd) PersonDebtEngine.payoffAt(state, today) else initialDefaults.scheduledPayment
-            )
+    val initialAmountText = remember(state, today) {
+        Money.toInput(
+            if (isAtEnd) PersonDebtEngine.payoffAt(state, today) else initialDefaults.scheduledPayment
         )
     }
+    var paidDate by remember { mutableStateOf(today) }
+    var amountText by remember { mutableStateOf(initialAmountText) }
     var showDatePicker by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    val dirty = amountText != initialAmountText || paidDate != today
 
     val defaults = remember(state, paidDate) { PersonDebtEngine.paymentDefaults(state, paidDate) }
     val rawAmount: Long? = if (amountText.isBlank()) null else Money.parseKopecks(amountText)
@@ -364,7 +375,8 @@ fun PersonDebtPaySheet(
             isPay -> "Платёж по долгу"
             else -> "Возврат долга"
         },
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        hasUnsavedChanges = dirty
     ) {
         Text(
             if (isPay) "Долг человеку: ${debt.personName}" else "Долг вам: ${debt.personName}",

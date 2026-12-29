@@ -59,23 +59,26 @@ fun OperationSheet(
     val scope = rememberCoroutineScope()
     val fixedIncome = existing?.salaryMonthKey != null
     var confirmDelete by remember { mutableStateOf(false) }
-    var kind by remember {
-        mutableStateOf(
-            when {
-                existing?.kind == OpKind.INCOME -> OpKind.INCOME
-                existing?.kind == OpKind.EXPENSE -> OpKind.EXPENSE
-                initialKind == OpKind.INCOME -> OpKind.INCOME
-                else -> OpKind.EXPENSE
-            }
-        )
+    val initialKindResolved = when {
+        existing?.kind == OpKind.INCOME -> OpKind.INCOME
+        existing?.kind == OpKind.EXPENSE -> OpKind.EXPENSE
+        initialKind == OpKind.INCOME -> OpKind.INCOME
+        else -> OpKind.EXPENSE
     }
-    var amountText by remember { mutableStateOf(existing?.let { Money.toInput(it.amount) } ?: "") }
-    var categoryId by remember { mutableStateOf(existing?.categoryId) }
-    var date by remember { mutableStateOf(existing?.date ?: LocalDate.now()) }
-    var note by remember { mutableStateOf(existing?.note ?: "") }
+    var kind by remember { mutableStateOf(initialKindResolved) }
+    val initialAmountText = remember { existing?.let { Money.toInput(it.amount) } ?: "" }
+    var amountText by remember { mutableStateOf(initialAmountText) }
+    val initialCategoryId = existing?.categoryId
+    var categoryId by remember { mutableStateOf(initialCategoryId) }
+    val initialDate = remember { existing?.date ?: LocalDate.now() }
+    var date by remember { mutableStateOf(initialDate) }
+    val initialNote = existing?.note ?: ""
+    var note by remember { mutableStateOf(initialNote) }
     var showDatePicker by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    val dirty = kind != initialKindResolved || amountText != initialAmountText ||
+        categoryId != initialCategoryId || date != initialDate || note != initialNote
 
     val typeCategories = remember(categories, kind) {
         val type = if (kind == OpKind.INCOME) CategoryType.INCOME else CategoryType.EXPENSE
@@ -87,7 +90,8 @@ fun OperationSheet(
         title = if (existing == null) {
             if (kind == OpKind.INCOME) "Новый доход" else "Новый расход"
         } else if (fixedIncome) "Зарплата за месяц" else "Изменить операцию",
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        hasUnsavedChanges = dirty
     ) {
         if (!fixedIncome) {
             SegmentedTabs(
@@ -270,18 +274,20 @@ fun PlanAllocationSheet(
     onAllocate: suspend (List<PlanAllocation>) -> Result<Unit>
 ) {
     val scope = rememberCoroutineScope()
+    val initialTexts = remember(needs) { needs.map { Money.toInput(it.amount) } }
     val texts = remember(needs) {
-        mutableStateListOf<String>().apply { addAll(needs.map { Money.toInput(it.amount) }) }
+        mutableStateListOf<String>().apply { addAll(initialTexts) }
     }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    val dirty = texts.toList() != initialTexts
 
     val parsed = texts.map { Money.parseKopecks(it) ?: 0L }
     val total = parsed.sum()
     val invalid = texts.indices.any { texts[it].isNotBlank() && Money.parseKopecks(texts[it]) == null }
     val shortage = (total - freeBalance).coerceAtLeast(0L)
 
-    AppBottomSheet(title = "Разложить по плану", onDismiss = onDismiss) {
+    AppBottomSheet(title = "Разложить по плану", onDismiss = onDismiss, hasUnsavedChanges = dirty) {
         Text(
             "Деньги перейдут из свободных в фонды и резервы — это не расход. Суммы можно изменить.",
             style = MaterialTheme.typography.bodyMedium,

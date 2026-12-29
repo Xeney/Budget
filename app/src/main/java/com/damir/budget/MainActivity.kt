@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
                 controller.isAppearanceLightStatusBars = !dark
                 controller.isAppearanceLightNavigationBars = !dark
             }
-            BudgetTheme(settings.themeMode) {
+            BudgetTheme(settings.themeMode, settings.accentColor) {
                 BudgetRoot(vm)
             }
         }

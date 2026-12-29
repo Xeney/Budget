@@ -13,6 +13,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.damir.budget.data.AccentColor
 import com.damir.budget.data.ThemeMode
 
 private val LightColors = lightColorScheme(
@@ -91,6 +92,92 @@ private val DarkColors = darkColorScheme(
     surfaceContainerHighest = Color(0xFF29312C)
 )
 
+private data class AccentPalette(
+    val lightPrimary: Color,
+    val lightOnPrimary: Color,
+    val lightPrimaryContainer: Color,
+    val lightOnPrimaryContainer: Color,
+    val lightSecondary: Color,
+    val lightOnSecondary: Color,
+    val lightSecondaryContainer: Color,
+    val lightOnSecondaryContainer: Color,
+    val darkPrimary: Color,
+    val darkOnPrimary: Color,
+    val darkPrimaryContainer: Color,
+    val darkOnPrimaryContainer: Color,
+    val darkSecondary: Color,
+    val darkOnSecondary: Color,
+    val darkSecondaryContainer: Color,
+    val darkOnSecondaryContainer: Color
+) {
+    val preview: Color get() = lightPrimary
+}
+
+private val GreenAccent = AccentPalette(
+    lightPrimary = Color(0xFF1F5A47), lightOnPrimary = Color(0xFFFFFFFF),
+    lightPrimaryContainer = Color(0xFFD3EADF), lightOnPrimaryContainer = Color(0xFF0B2D21),
+    lightSecondary = Color(0xFF56645C), lightOnSecondary = Color(0xFFFFFFFF),
+    lightSecondaryContainer = Color(0xFFDCE6DF), lightOnSecondaryContainer = Color(0xFF17221C),
+    darkPrimary = Color(0xFF8FD3B8), darkOnPrimary = Color(0xFF0A2F21),
+    darkPrimaryContainer = Color(0xFF1D4A3A), darkOnPrimaryContainer = Color(0xFFC4EDDB),
+    darkSecondary = Color(0xFFB9C9BF), darkOnSecondary = Color(0xFF243029),
+    darkSecondaryContainer = Color(0xFF323E37), darkOnSecondaryContainer = Color(0xFFDCE6DF)
+)
+
+private val BlueAccent = AccentPalette(
+    lightPrimary = Color(0xFF1E5AA8), lightOnPrimary = Color(0xFFFFFFFF),
+    lightPrimaryContainer = Color(0xFFD5E3FF), lightOnPrimaryContainer = Color(0xFF0A2F5E),
+    lightSecondary = Color(0xFF55657A), lightOnSecondary = Color(0xFFFFFFFF),
+    lightSecondaryContainer = Color(0xFFD8E3F2), lightOnSecondaryContainer = Color(0xFF162333),
+    darkPrimary = Color(0xFFA9C7FF), darkOnPrimary = Color(0xFF0D3A6E),
+    darkPrimaryContainer = Color(0xFF1D4A80), darkOnPrimaryContainer = Color(0xFFD5E3FF),
+    darkSecondary = Color(0xFFB9C7DB), darkOnSecondary = Color(0xFF233244),
+    darkSecondaryContainer = Color(0xFF344356), darkOnSecondaryContainer = Color(0xFFD8E3F2)
+)
+
+private val VioletAccent = AccentPalette(
+    lightPrimary = Color(0xFF6146B5), lightOnPrimary = Color(0xFFFFFFFF),
+    lightPrimaryContainer = Color(0xFFE8DDFF), lightOnPrimaryContainer = Color(0xFF250C5E),
+    lightSecondary = Color(0xFF625B7A), lightOnSecondary = Color(0xFFFFFFFF),
+    lightSecondaryContainer = Color(0xFFE7DFF5), lightOnSecondaryContainer = Color(0xFF1D1732),
+    darkPrimary = Color(0xFFCFBCFF), darkOnPrimary = Color(0xFF351E7A),
+    darkPrimaryContainer = Color(0xFF4A3490), darkOnPrimaryContainer = Color(0xFFE8DDFF),
+    darkSecondary = Color(0xFFC9C0DB), darkOnSecondary = Color(0xFF322C48),
+    darkSecondaryContainer = Color(0xFF48425E), darkOnSecondaryContainer = Color(0xFFE7DFF5)
+)
+
+private val OrangeAccent = AccentPalette(
+    lightPrimary = Color(0xFF9A4A12), lightOnPrimary = Color(0xFFFFFFFF),
+    lightPrimaryContainer = Color(0xFFFFDCC4), lightOnPrimaryContainer = Color(0xFF341A00),
+    lightSecondary = Color(0xFF75594A), lightOnSecondary = Color(0xFFFFFFFF),
+    lightSecondaryContainer = Color(0xFFF6DED1), lightOnSecondaryContainer = Color(0xFF2B170C),
+    darkPrimary = Color(0xFFFFB786), darkOnPrimary = Color(0xFF542800),
+    darkPrimaryContainer = Color(0xFF753700), darkOnPrimaryContainer = Color(0xFFFFDCC4),
+    darkSecondary = Color(0xFFE6BEA8), darkOnSecondary = Color(0xFF432B1E),
+    darkSecondaryContainer = Color(0xFF5C4032), darkOnSecondaryContainer = Color(0xFFFFDCC4)
+)
+
+private val PinkAccent = AccentPalette(
+    lightPrimary = Color(0xFF9C3F59), lightOnPrimary = Color(0xFFFFFFFF),
+    lightPrimaryContainer = Color(0xFFFFD9E2), lightOnPrimaryContainer = Color(0xFF3F0018),
+    lightSecondary = Color(0xFF75565F), lightOnSecondary = Color(0xFFFFFFFF),
+    lightSecondaryContainer = Color(0xFFFFD9E2), lightOnSecondaryContainer = Color(0xFF2C121A),
+    darkPrimary = Color(0xFFFFB1C8), darkOnPrimary = Color(0xFF5E112B),
+    darkPrimaryContainer = Color(0xFF7A2947), darkOnPrimaryContainer = Color(0xFFFFD9E2),
+    darkSecondary = Color(0xFFE4BDC6), darkOnSecondary = Color(0xFF432733),
+    darkSecondaryContainer = Color(0xFF5C3F4A), darkOnSecondaryContainer = Color(0xFFFFD9E2)
+)
+
+private fun accentPalette(color: AccentColor): AccentPalette = when (color) {
+    AccentColor.GREEN -> GreenAccent
+    AccentColor.BLUE -> BlueAccent
+    AccentColor.VIOLET -> VioletAccent
+    AccentColor.ORANGE -> OrangeAccent
+    AccentColor.PINK -> PinkAccent
+}
+
+fun accentPreviewColor(color: AccentColor): Color = accentPalette(color).preview
+
 private val AppTypography = Typography(
     displaySmall = TextStyle(
         fontSize = 38.sp, lineHeight = 44.sp, fontWeight = FontWeight.SemiBold,
@@ -124,14 +211,44 @@ private val AppShapes = Shapes(
 )
 
 @Composable
-fun BudgetTheme(themeMode: ThemeMode, content: @Composable () -> Unit) {
+fun BudgetTheme(
+    themeMode: ThemeMode,
+    accentColor: AccentColor = AccentColor.GREEN,
+    content: @Composable () -> Unit
+) {
     val dark = when (themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
+    val accent = accentPalette(accentColor)
+    val scheme = if (dark) {
+        DarkColors.copy(
+            primary = accent.darkPrimary,
+            onPrimary = accent.darkOnPrimary,
+            primaryContainer = accent.darkPrimaryContainer,
+            onPrimaryContainer = accent.darkOnPrimaryContainer,
+            inversePrimary = accent.lightPrimary,
+            secondary = accent.darkSecondary,
+            onSecondary = accent.darkOnSecondary,
+            secondaryContainer = accent.darkSecondaryContainer,
+            onSecondaryContainer = accent.darkOnSecondaryContainer
+        )
+    } else {
+        LightColors.copy(
+            primary = accent.lightPrimary,
+            onPrimary = accent.lightOnPrimary,
+            primaryContainer = accent.lightPrimaryContainer,
+            onPrimaryContainer = accent.lightOnPrimaryContainer,
+            inversePrimary = accent.darkPrimary,
+            secondary = accent.lightSecondary,
+            onSecondary = accent.lightOnSecondary,
+            secondaryContainer = accent.lightSecondaryContainer,
+            onSecondaryContainer = accent.lightOnSecondaryContainer
+        )
+    }
     MaterialTheme(
-        colorScheme = if (dark) DarkColors else LightColors,
+        colorScheme = scheme,
         typography = AppTypography,
         shapes = AppShapes,
         content = content

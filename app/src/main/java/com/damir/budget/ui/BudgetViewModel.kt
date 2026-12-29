@@ -6,6 +6,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.damir.budget.BudgetApp
+import com.damir.budget.data.AccentColor
 import com.damir.budget.data.AppSettings
 import com.damir.budget.data.CategoryEntity
 import com.damir.budget.data.CreditEntity
@@ -71,6 +72,10 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch(Dispatchers.IO) { settingsRepo.setThemeMode(mode) }
+    }
+
+    fun setAccentColor(color: AccentColor) {
+        viewModelScope.launch(Dispatchers.IO) { settingsRepo.setAccentColor(color) }
     }
 
     fun setRemindersEnabled(enabled: Boolean) {

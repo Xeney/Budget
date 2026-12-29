@@ -64,6 +64,7 @@ import com.damir.budget.ui.dialogs.PersonDebtFormSheet
 import com.damir.budget.ui.dialogs.PersonDebtPaySheet
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 @Composable
 fun PersonDebtDetailScreen(vm: BudgetViewModel, debtId: Long, onBack: () -> Unit) {
@@ -220,7 +221,13 @@ fun PersonDebtDetailScreen(vm: BudgetViewModel, debtId: Long, onBack: () -> Unit
                             color = MaterialTheme.colorScheme.primary,
                             track = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f)
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Погашено ${(progress * 100f).roundToInt()}% основного долга",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                        )
+                        Spacer(Modifier.height(6.dp))
 
                         KeyValueRow("Как платить", debt.mode.label)
                         if (debt.mode != PersonDebtMode.AT_END && projection.nextDueDate != null) {
@@ -342,7 +349,7 @@ fun PersonDebtDetailScreen(vm: BudgetViewModel, debtId: Long, onBack: () -> Unit
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "Резерв — не расход. При оплате он автоматически пойдёт в счёт платежа.",
+                                "Резерв — не расход и он не уменьшает долг. При оплате он автоматически пойдёт в счёт платежа.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

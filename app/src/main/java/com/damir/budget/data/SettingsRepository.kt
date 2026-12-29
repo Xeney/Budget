@@ -14,9 +14,18 @@ enum class ThemeMode(val label: String) {
     DARK("Тёмная")
 }
 
+enum class AccentColor(val label: String) {
+    GREEN("Зелёный"),
+    BLUE("Синий"),
+    VIOLET("Фиолетовый"),
+    ORANGE("Оранжевый"),
+    PINK("Розовый")
+}
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val remindersEnabled: Boolean = true
+    val remindersEnabled: Boolean = true,
+    val accentColor: AccentColor = AccentColor.GREEN
 )
 
 private val Context.settingsDataStore by preferencesDataStore(name = "budget_settings")
@@ -27,13 +36,16 @@ class SettingsRepository(private val context: Context) {
     private object Keys {
         val theme = stringPreferencesKey("theme_mode")
         val reminders = booleanPreferencesKey("reminders_enabled")
+        val accent = stringPreferencesKey("accent_color")
     }
 
     val settings: Flow<AppSettings> = dataStore.data.map { prefs ->
         val theme = prefs[Keys.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM
+        val accent = prefs[Keys.accent]?.let { runCatching { AccentColor.valueOf(it) }.getOrNull() } ?: AccentColor.GREEN
         AppSettings(
             themeMode = theme,
-            remindersEnabled = prefs[Keys.reminders] ?: true
+            remindersEnabled = prefs[Keys.reminders] ?: true,
+            accentColor = accent
         )
     }
 
@@ -43,5 +55,9 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setRemindersEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.reminders] = enabled }
+    }
+
+    suspend fun setAccentColor(color: AccentColor) {
+        dataStore.edit { it[Keys.accent] = color.name }
     }
 }

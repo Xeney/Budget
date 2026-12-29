@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -33,10 +35,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,7 +54,6 @@ import com.damir.budget.domain.FundEngine
 import com.damir.budget.domain.FundPlan
 import com.damir.budget.domain.Money
 import com.damir.budget.domain.PersonDebtEngine
-import com.damir.budget.domain.PersonDebtMode
 import com.damir.budget.domain.paidPayoutDatesByRule
 import com.damir.budget.domain.toSpec
 import com.damir.budget.ui.BudgetViewModel
@@ -65,8 +67,10 @@ import com.damir.budget.ui.components.SegmentedTabs
 import com.damir.budget.ui.dialogs.CreditFormSheet
 import com.damir.budget.ui.dialogs.FundEditSheet
 import com.damir.budget.ui.dialogs.PersonDebtFormSheet
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 @Composable
 fun PlansScreen(
@@ -85,11 +89,25 @@ fun PlansScreen(
     val snackbar = remember { SnackbarHostState() }
 
     val requestedTab by vm.plansTab.collectAsStateWithLifecycle()
+    val pagerState = rememberPagerState(initialPage = requestedTab.coerceIn(0, 2), pageCount = { 3 })
     var tab by remember { mutableStateOf(requestedTab.coerceIn(0, 2)) }
-    LaunchedEffect(requestedTab) { tab = requestedTab.coerceIn(0, 2) }
     var showFundForm by remember { mutableStateOf(false) }
     var showCreditForm by remember { mutableStateOf(false) }
     var showPersonForm by remember { mutableStateOf(false) }
+
+    LaunchedEffect(requestedTab) {
+        val target = requestedTab.coerceIn(0, 2)
+        tab = target
+        if (pagerState.currentPage != target) {
+            pagerState.animateScrollToPage(target)
+        }
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.distinctUntilChanged().collect { page ->
+            tab = page
+            vm.setPlansTab(page)
+        }
+    }
 
     val today = LocalDate.now()
     val paidByRule = remember(operations) { paidPayoutDatesByRule(operations) }
@@ -100,145 +118,49 @@ fun PlansScreen(
     val closedPerson = personDebts.filter { it.closed }
 
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 104.dp)
-        ) {
-            item { ScreenHeader(title = "Планы", subtitle = "Фонды, кредиты и долги людям") }
-            item {
-                SegmentedTabs(
-                    options = listOf("Фонды", "Кредиты", "Людям"),
-                    selectedIndex = tab,
-                    onSelect = {
-                        tab = it
-                        vm.setPlansTab(it)
-                    },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                )
-            }
-
-            when (tab) {
-                0 -> {
-                    if (funds.isEmpty()) {
-                        item {
-                            BudgetCard(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                EmptyState(
-                                    title = "Фонды и цели",
-                                    text = "Создайте фонд «Обучение» с выплатами в январе и августе или простую копилку. Приложение посчитает, сколько откладывать в месяц.",
-                                    actionLabel = "Создать фонд",
-                                    onAction = { showFundForm = true }
-                                )
-                            }
-                        }
-                    } else {
-                        items(funds, key = { "fund-${it.id}" }) { fund ->
-                            val rules = payoutRules.filter { it.fundId == fund.id }
-                            val plan = remember(fund.balance, rules, paidByRule, today) {
-                                FundEngine.plan(
-                                    fund.balance,
-                                    FundEngine.upcoming(rules.map { it.toSpec() }, paidByRule),
-                                    today
-                                )
-                            }
-                            FundListCard(
-                                fund = fund,
-                                plan = plan,
-                                onClick = { onOpenFund(fund.id) },
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
-                            )
-                        }
-                    }
-                }
-                1 -> {
-                    if (activeCredits.isEmpty() && closedCredits.isEmpty()) {
-                        item {
-                            BudgetCard(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                EmptyState(
-                                    title = "Кредиты",
-                                    text = "Добавьте кредит: остаток, ставку, срок, обязательный и досрочный платёж. Приложение построит график, рассчитает дату закрытия и пересчитает взносы, если пропустить досрочный.",
-                                    actionLabel = "Добавить кредит",
-                                    onAction = { showCreditForm = true }
-                                )
-                            }
-                        }
-                    } else {
-                        if (activeCredits.isNotEmpty()) {
-                            items(activeCredits, key = { "credit-${it.id}" }) { credit ->
-                                CreditListCard(
-                                    credit = credit,
-                                    today = today,
-                                    onClick = { onOpenCredit(credit.id) },
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                        if (closedCredits.isNotEmpty()) {
-                            item { GroupLabel("Закрытые кредиты") }
-                            items(closedCredits, key = { "credit-closed-${it.id}" }) { credit ->
-                                ClosedDebtCard(
-                                    title = credit.name,
-                                    subtitle = "Кредит закрыт" + (credit.closedDate?.let { " · ${Dates.format(it)}" } ?: ""),
-                                    onClick = { onOpenCredit(credit.id) },
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-                else -> {
-                    if (payable.isEmpty() && receivable.isEmpty() && closedPerson.isEmpty()) {
-                        item {
-                            BudgetCard(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                EmptyState(
-                                    title = "Долги людям",
-                                    text = "Записывайте, сколько вы должны людям или сколько должны вам. Можно с процентами, графиком платежей или одним платежом в конце.",
-                                    actionLabel = "Добавить долг",
-                                    onAction = { showPersonForm = true }
-                                )
-                            }
-                        }
-                    } else {
-                        if (payable.isNotEmpty()) {
-                            item { GroupLabel("Я должен") }
-                            items(payable, key = { "person-${it.id}" }) { debt ->
-                                PersonDebtListCard(
-                                    debt = debt, today = today,
-                                    onClick = { onOpenPersonDebt(debt.id) },
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                        if (receivable.isNotEmpty()) {
-                            item { GroupLabel("Мне должны") }
-                            items(receivable, key = { "person-${it.id}" }) { debt ->
-                                PersonDebtListCard(
-                                    debt = debt, today = today,
-                                    onClick = { onOpenPersonDebt(debt.id) },
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                        if (closedPerson.isNotEmpty()) {
-                            item { GroupLabel("Закрытые долги") }
-                            items(closedPerson, key = { "person-closed-${it.id}" }) { debt ->
-                                ClosedDebtCard(
-                                    title = debt.personName,
-                                    subtitle = "Долг закрыт" + (debt.closedDate?.let { " · ${Dates.format(it)}" } ?: ""),
-                                    onClick = { onOpenPersonDebt(debt.id) },
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    }
+        Column(Modifier.fillMaxSize()) {
+            ScreenHeader(title = "Планы", subtitle = "Фонды, кредиты и долги людям")
+            SegmentedTabs(
+                options = listOf("Фонды", "Кредиты", "Людям"),
+                selectedIndex = tab,
+                onSelect = { page ->
+                    tab = page
+                    vm.setPlansTab(page)
+                },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .testTag("plans_pager"),
+                beyondViewportPageCount = 1
+            ) { page ->
+                when (page) {
+                    0 -> FundsPage(
+                        funds = funds,
+                        payoutRules = payoutRules,
+                        paidByRule = paidByRule,
+                        today = today,
+                        onOpenFund = onOpenFund,
+                        onCreateFund = { showFundForm = true }
+                    )
+                    1 -> CreditsPage(
+                        activeCredits = activeCredits,
+                        closedCredits = closedCredits,
+                        today = today,
+                        onOpenCredit = onOpenCredit,
+                        onCreateCredit = { showCreditForm = true }
+                    )
+                    else -> PeoplePage(
+                        payable = payable,
+                        receivable = receivable,
+                        closedPerson = closedPerson,
+                        today = today,
+                        onOpenPersonDebt = onOpenPersonDebt,
+                        onCreateDebt = { showPersonForm = true }
+                    )
                 }
             }
         }
@@ -330,12 +252,178 @@ fun PlansScreen(
 }
 
 @Composable
+private fun FundsPage(
+    funds: List<FundEntity>,
+    payoutRules: List<com.damir.budget.data.PayoutRuleEntity>,
+    paidByRule: Map<Long, Set<LocalDate>>,
+    today: LocalDate,
+    onOpenFund: (Long) -> Unit,
+    onCreateFund: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 108.dp)
+    ) {
+        if (funds.isEmpty()) {
+            item {
+                BudgetCard(contentPadding = PaddingValues(0.dp), modifier = Modifier.fillMaxWidth()) {
+                    EmptyState(
+                        title = "Фонды и цели",
+                        text = "Создайте фонд «Обучение» с выплатами в январе и августе или простую копилку. Приложение посчитает, сколько откладывать в месяц.",
+                        actionLabel = "Создать фонд",
+                        onAction = onCreateFund
+                    )
+                }
+            }
+        } else {
+            items(funds, key = { "fund-${it.id}" }) { fund ->
+                val rules = payoutRules.filter { it.fundId == fund.id }
+                val plan = remember(fund.balance, rules, paidByRule, today) {
+                    FundEngine.plan(
+                        fund.balance,
+                        FundEngine.upcoming(rules.map { it.toSpec() }, paidByRule),
+                        today
+                    )
+                }
+                FundListCard(
+                    fund = fund,
+                    plan = plan,
+                    onClick = { onOpenFund(fund.id) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 5.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreditsPage(
+    activeCredits: List<CreditEntity>,
+    closedCredits: List<CreditEntity>,
+    today: LocalDate,
+    onOpenCredit: (Long) -> Unit,
+    onCreateCredit: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 108.dp)
+    ) {
+        if (activeCredits.isEmpty() && closedCredits.isEmpty()) {
+            item {
+                BudgetCard(contentPadding = PaddingValues(0.dp), modifier = Modifier.fillMaxWidth()) {
+                    EmptyState(
+                        title = "Кредиты",
+                        text = "Добавьте кредит: остаток, ставку, срок, обязательный и досрочный платёж. Приложение построит график, рассчитает дату закрытия и пересчитает взносы, если пропустить досрочный.",
+                        actionLabel = "Добавить кредит",
+                        onAction = onCreateCredit
+                    )
+                }
+            }
+        } else {
+            if (activeCredits.isNotEmpty()) {
+                items(activeCredits, key = { "credit-${it.id}" }) { credit ->
+                    CreditListCard(
+                        credit = credit,
+                        today = today,
+                        onClick = { onOpenCredit(credit.id) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 5.dp)
+                    )
+                }
+            }
+            if (closedCredits.isNotEmpty()) {
+                item { GroupLabel("Закрытые кредиты") }
+                items(closedCredits, key = { "credit-closed-${it.id}" }) { credit ->
+                    ClosedDebtCard(
+                        title = credit.name,
+                        subtitle = "Кредит закрыт" + (credit.closedDate?.let { " · ${Dates.format(it)}" } ?: ""),
+                        onClick = { onOpenCredit(credit.id) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeoplePage(
+    payable: List<PersonDebtEntity>,
+    receivable: List<PersonDebtEntity>,
+    closedPerson: List<PersonDebtEntity>,
+    today: LocalDate,
+    onOpenPersonDebt: (Long) -> Unit,
+    onCreateDebt: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 108.dp)
+    ) {
+        if (payable.isEmpty() && receivable.isEmpty() && closedPerson.isEmpty()) {
+            item {
+                BudgetCard(contentPadding = PaddingValues(0.dp), modifier = Modifier.fillMaxWidth()) {
+                    EmptyState(
+                        title = "Долги людям",
+                        text = "Записывайте, сколько вы должны людям или сколько должны вам. Можно с процентами, графиком платежей или одним платежом в конце.",
+                        actionLabel = "Добавить долг",
+                        onAction = onCreateDebt
+                    )
+                }
+            }
+        } else {
+            if (payable.isNotEmpty()) {
+                item { GroupLabel("Я должен") }
+                items(payable, key = { "person-${it.id}" }) { debt ->
+                    PersonDebtListCard(
+                        debt = debt, today = today,
+                        onClick = { onOpenPersonDebt(debt.id) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 5.dp)
+                    )
+                }
+            }
+            if (receivable.isNotEmpty()) {
+                item { GroupLabel("Мне должны") }
+                items(receivable, key = { "person-${it.id}" }) { debt ->
+                    PersonDebtListCard(
+                        debt = debt, today = today,
+                        onClick = { onOpenPersonDebt(debt.id) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 5.dp)
+                    )
+                }
+            }
+            if (closedPerson.isNotEmpty()) {
+                item { GroupLabel("Закрытые долги") }
+                items(closedPerson, key = { "person-closed-${it.id}" }) { debt ->
+                    ClosedDebtCard(
+                        title = debt.personName,
+                        subtitle = "Долг закрыт" + (debt.closedDate?.let { " · ${Dates.format(it)}" } ?: ""),
+                        onClick = { onOpenPersonDebt(debt.id) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun GroupLabel(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 2.dp)
+        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
     )
 }
 
@@ -406,6 +494,7 @@ private fun CreditListCard(credit: CreditEntity, today: LocalDate, onClick: () -
     val progress = if (credit.initialPrincipal > 0L) {
         ((credit.initialPrincipal - credit.balance).toFloat() / credit.initialPrincipal.toFloat()).coerceIn(0f, 1f)
     } else 0f
+    val percent = (progress * 100f).roundToInt()
 
     BudgetCard(modifier = modifier, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -424,7 +513,24 @@ private fun CreditListCard(credit: CreditEntity, today: LocalDate, onClick: () -
         MoneyText(Money.format(credit.balance), style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(10.dp))
         ProgressLine(progress = progress)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth()) {
+            Text(
+                "Погашено $percent%",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            if (credit.reserved > 0L) {
+                Text(
+                    "Отложено ${Money.format(credit.reserved)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
                 Text("Ближайший платёж", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -448,7 +554,6 @@ private fun CreditListCard(credit: CreditEntity, today: LocalDate, onClick: () -
             buildString {
                 append("Обязательный ${Money.format(credit.mandatoryPayment)}")
                 if (credit.plannedExtra > 0L) append(" + досрочный ${Money.format(credit.plannedExtra)}")
-                if (credit.reserved > 0L) append(" · отложено ${Money.format(credit.reserved)}")
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -464,6 +569,7 @@ private fun PersonDebtListCard(debt: PersonDebtEntity, today: LocalDate, onClick
     val progress = if (debt.initialPrincipal > 0L) {
         ((debt.initialPrincipal - debt.principalBalance).toFloat() / debt.initialPrincipal.toFloat()).coerceIn(0f, 1f)
     } else 0f
+    val percent = (progress * 100f).roundToInt()
     val due = projection.nextDueDate
     val isOwedToMe = debt.direction == DebtDirection.OWED_TO_ME
 
@@ -492,7 +598,24 @@ private fun PersonDebtListCard(debt: PersonDebtEntity, today: LocalDate, onClick
         MoneyText(Money.format(debt.principalBalance), style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(10.dp))
         ProgressLine(progress = progress)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth()) {
+            Text(
+                "Погашено $percent%",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            if (debt.reserved > 0L) {
+                Text(
+                    "Отложено ${Money.format(debt.reserved)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         if (due != null) {
             Row(Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
@@ -517,10 +640,7 @@ private fun PersonDebtListCard(debt: PersonDebtEntity, today: LocalDate, onClick
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                buildString {
-                    append(debt.mode.label)
-                    if (debt.reserved > 0L) append(" · отложено ${Money.format(debt.reserved)}")
-                },
+                debt.mode.label,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

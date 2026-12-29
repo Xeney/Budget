@@ -11,8 +11,10 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,10 +23,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -47,23 +52,34 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.damir.budget.BuildConfig
+import com.damir.budget.data.AccentColor
 import com.damir.budget.data.AppSettings
 import com.damir.budget.data.CategoryEntity
 import com.damir.budget.data.CategoryType
 import com.damir.budget.data.ThemeMode
+import com.damir.budget.data.UpdateCheckResult
+import com.damir.budget.data.UpdateRelease
+import com.damir.budget.data.UpdateRepository
 import com.damir.budget.domain.Dates
 import com.damir.budget.domain.Money
 import com.damir.budget.domain.SalaryEngine
 import com.damir.budget.domain.pendingSalaryForMonth
 import com.damir.budget.domain.toDomain
 import com.damir.budget.ui.BudgetViewModel
+import com.damir.budget.ui.dialogs.UpdateDialog
+import com.damir.budget.ui.theme.accentPreviewColor
 import com.damir.budget.ui.components.AppTextField
 import com.damir.budget.ui.components.Badge
 import com.damir.budget.ui.components.BudgetCard
@@ -95,6 +111,10 @@ fun SettingsScreen(vm: BudgetViewModel, onBack: () -> Unit) {
     var notifAllowed by remember { mutableStateOf(notificationsAllowed(context)) }
     var importUri by remember { mutableStateOf<Uri?>(null) }
     var categoryDialog by remember { mutableStateOf<CategoryEditTarget?>(null) }
+    val updateRepository = remember { UpdateRepository() }
+    val currentVersion = remember { BuildConfig.VERSION_NAME.removeSuffix("-debug") }
+    var checkingUpdates by remember { mutableStateOf(false) }
+    var updateRelease by remember { mutableStateOf<UpdateRelease?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notifAllowed = notificationsAllowed(context)
@@ -132,6 +152,24 @@ fun SettingsScreen(vm: BudgetViewModel, onBack: () -> Unit) {
 
     fun showMessage(text: String) {
         scope.launch { snackbar.showSnackbar(text) }
+    }
+
+    fun checkUpdates() {
+        if (checkingUpdates) return
+        checkingUpdates = true
+        scope.launch {
+            val result = runCatching { updateRepository.checkForUpdate(currentVersion) }
+            checkingUpdates = false
+            result.onSuccess { check ->
+                when (check) {
+                    is UpdateCheckResult.UpdateAvailable -> updateRelease = check.release
+                    is UpdateCheckResult.UpToDate ->
+                        showMessage("У вас последняя версия — ${check.latestVersion}")
+                }
+            }.onFailure {
+                showMessage(it.message ?: "Не удалось проверить обновления")
+            }
+        }
     }
 
     Scaffold(
@@ -216,6 +254,51 @@ fun SettingsScreen(vm: BudgetViewModel, onBack: () -> Unit) {
                         selectedIndex = settings.themeMode.ordinal,
                         onSelect = { vm.setThemeMode(ThemeMode.values()[it]) }
                     )
+                    Spacer(Modifier.height(14.dp))
+                    Text("Цвет акцента", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AccentColor.values().forEach { accent ->
+                            val selected = settings.accentColor == accent
+                            val swatch = accentPreviewColor(accent)
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent)
+                                    .clickable { vm.setAccentColor(accent) }
+                                    .semantics { contentDescription = "Цвет акцента: ${accent.label}" }
+                                    .padding(if (selected) 3.dp else 0.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape)
+                                        .background(swatch),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Выбран: ${settings.accentColor.label}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
@@ -297,11 +380,24 @@ fun SettingsScreen(vm: BudgetViewModel, onBack: () -> Unit) {
             item {
                 SectionTitle("О приложении")
                 BudgetCard {
-                    Text("Бюджет · версия 1.0.0", style = MaterialTheme.typography.titleSmall)
+                    Text("Бюджет · версия $currentVersion", style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "Приложение для личного бюджета: доходы и расходы, фонды с выплатами, кредиты с досрочным погашением и долги людям. " +
                             "Расчёты по кредитам ориентировочные: банк может начислять проценты по-своему. Для важных решений сверяйтесь с графиком банка.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    SecondaryButton(
+                        text = if (checkingUpdates) "Проверяем обновления…" else "Проверить обновления",
+                        onClick = { checkUpdates() },
+                        enabled = !checkingUpdates,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Проверка и загрузка обновлений выполняются только по нажатию кнопки через GitHub Releases. В остальное время приложение не обращается в интернет. При обновлении данные и настройки сохраняются.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -324,6 +420,14 @@ fun SettingsScreen(vm: BudgetViewModel, onBack: () -> Unit) {
             onDelete = target.existing?.takeIf { !it.isSystem }?.let { existing ->
                 { vm.io { vm.repo.deleteCategory(existing.id) } }
             }
+        )
+    }
+
+    updateRelease?.let { release ->
+        UpdateDialog(
+            release = release,
+            currentVersion = currentVersion,
+            onDismiss = { updateRelease = null }
         )
     }
 

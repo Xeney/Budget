@@ -75,11 +75,12 @@ fun AmountInputSheet(
     onConfirm: suspend (Long) -> Result<Unit>
 ) {
     val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf(initialAmount?.let { Money.toInput(it) } ?: "") }
+    val initialText = remember { initialAmount?.let { Money.toInput(it) } ?: "" }
+    var text by remember { mutableStateOf(initialText) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
 
-    AppBottomSheet(title = title, onDismiss = onDismiss) {
+    AppBottomSheet(title = title, onDismiss = onDismiss, hasUnsavedChanges = text != initialText) {
         if (hint != null) {
             Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(10.dp))
@@ -125,29 +126,35 @@ fun FundEditSheet(
     val expenseCategories = remember(categories) {
         categories.filter { it.type == CategoryType.EXPENSE }.sortedBy { it.id }
     }
-    var name by remember { mutableStateOf(fund?.name ?: "") }
-    var note by remember { mutableStateOf(fund?.note ?: "") }
+    val initialName = fund?.name ?: ""
+    val initialNote = fund?.note ?: ""
+    val initialRows = remember(existingRules) {
+        existingRules.sortedBy { it.id }.map {
+            PayoutRowUi(
+                id = it.id, title = it.title, amountText = Money.toInput(it.amount),
+                dueDate = it.firstDueDate, recurrence = it.recurrence, categoryId = it.categoryId
+            )
+        }
+    }
+    var name by remember { mutableStateOf(initialName) }
+    var note by remember { mutableStateOf(initialNote) }
     fun defaultCategoryFor(fundName: String): Long? {
         val preferred = if (fundName.contains("обуч", ignoreCase = true)) 6L else AppDatabase.CATEGORY_OTHER_EXPENSE
         return expenseCategories.firstOrNull { it.id == preferred }?.id ?: expenseCategories.firstOrNull()?.id
     }
     val rows = remember {
-        mutableStateListOf<PayoutRowUi>().apply {
-            addAll(
-                existingRules.sortedBy { it.id }.map {
-                    PayoutRowUi(
-                        id = it.id, title = it.title, amountText = Money.toInput(it.amount),
-                        dueDate = it.firstDueDate, recurrence = it.recurrence, categoryId = it.categoryId
-                    )
-                }
-            )
-        }
+        mutableStateListOf<PayoutRowUi>().apply { addAll(initialRows) }
     }
     var datePickerIndex by remember { mutableStateOf<Int?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    val dirty = name != initialName || note != initialNote || rows.toList() != initialRows
 
-    AppBottomSheet(title = if (fund == null) "Новый фонд" else "Изменить фонд", onDismiss = onDismiss) {
+    AppBottomSheet(
+        title = if (fund == null) "Новый фонд" else "Изменить фонд",
+        onDismiss = onDismiss,
+        hasUnsavedChanges = dirty
+    ) {
         AppTextField(
             value = name,
             onValueChange = { name = it; error = null },
@@ -322,17 +329,21 @@ fun FundPayoutSheet(
         categories.filter { it.type == CategoryType.EXPENSE }.sortedBy { it.id }
     }
     val initial = initialOccurrence ?: occurrences.firstOrNull()
-    var selectedKey by remember { mutableStateOf(initial?.let { "${it.rule.id}:${it.dueDate}" } ?: "") }
+    val initialKey = initial?.let { "${it.rule.id}:${it.dueDate}" } ?: ""
+    val initialAmountText = initial?.let { Money.toInput(it.rule.amount) } ?: ""
+    val initialPaidDate = remember { LocalDate.now() }
+    val initialCategoryId = initial?.rule?.categoryId ?: AppDatabase.CATEGORY_OTHER_EXPENSE
+    var selectedKey by remember { mutableStateOf(initialKey) }
     val selected = occurrences.firstOrNull { "${it.rule.id}:${it.dueDate}" == selectedKey } ?: initial ?: occurrences.firstOrNull()
-    var amountText by remember { mutableStateOf(selected?.let { Money.toInput(it.rule.amount) } ?: "") }
-    var paidDate by remember { mutableStateOf(LocalDate.now()) }
-    var categoryId by remember {
-        mutableStateOf(selected?.rule?.categoryId ?: AppDatabase.CATEGORY_OTHER_EXPENSE)
-    }
+    var amountText by remember { mutableStateOf(initialAmountText) }
+    var paidDate by remember { mutableStateOf(initialPaidDate) }
+    var categoryId by remember { mutableStateOf(initialCategoryId) }
     var note by remember { mutableStateOf("") }
     var showDatePicker by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    val dirty = selectedKey != initialKey || amountText != initialAmountText ||
+        paidDate != initialPaidDate || categoryId != initialCategoryId || note.isNotBlank()
 
     val selectedCategory = expenseCategories.firstOrNull { it.id == categoryId }
         ?: expenseCategories.firstOrNull { it.id == AppDatabase.CATEGORY_OTHER_EXPENSE }
@@ -343,7 +354,8 @@ fun FundPayoutSheet(
 
     AppBottomSheet(
         title = if (selected?.rule?.recurrence == Recurrence.NONE) "Выплатить из фонда" else "Выплата из фонда",
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        hasUnsavedChanges = dirty
     ) {
         if (selected == null) {
             Text("Нет доступных выплат", color = MaterialTheme.colorScheme.error)

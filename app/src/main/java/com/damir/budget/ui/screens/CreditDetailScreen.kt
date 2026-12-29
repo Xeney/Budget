@@ -63,6 +63,7 @@ import com.damir.budget.ui.dialogs.CreditPaySheet
 import com.damir.budget.ui.dialogs.CreditTargetDateSheet
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 @Composable
 fun CreditDetailScreen(vm: BudgetViewModel, creditId: Long, onBack: () -> Unit) {
@@ -212,7 +213,13 @@ fun CreditDetailScreen(vm: BudgetViewModel, creditId: Long, onBack: () -> Unit) 
                         } else 0f
                         Spacer(Modifier.height(8.dp))
                         ProgressLine(progress = progress, color = MaterialTheme.colorScheme.primary, track = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f))
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Погашено ${(progress * 100f).roundToInt()}% основного долга",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                        )
+                        Spacer(Modifier.height(6.dp))
                         KeyValueRow(
                             "Ближайший платёж",
                             "${Money.format(defaults.plannedTotal)} · до ${Dates.formatShort(defaults.dueDate)}",
@@ -301,7 +308,7 @@ fun CreditDetailScreen(vm: BudgetViewModel, creditId: Long, onBack: () -> Unit) 
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Резерв — не расход. При оплате он автоматически пойдёт в счёт платежа.",
+                            "Резерв — не расход и он не уменьшает долг. При оплате он автоматически пойдёт в счёт платежа.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

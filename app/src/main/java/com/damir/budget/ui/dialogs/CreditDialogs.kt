@@ -57,23 +57,30 @@ fun CreditFormSheet(
     val scope = rememberCoroutineScope()
     val isEdit = existing != null
     val existingState = remember(existing) { existing?.toPlanState() }
-    var name by remember { mutableStateOf(existing?.name ?: "") }
-    var balanceText by remember { mutableStateOf(existing?.let { Money.toInput(it.balance) } ?: "") }
-    var rateText by remember {
-        mutableStateOf(existing?.let { Money.formatRate(it.annualRateBp).removeSuffix("%") } ?: "")
-    }
-    var mandatoryText by remember { mutableStateOf(existing?.let { Money.toInput(it.mandatoryPayment) } ?: "") }
+    val initialName = existing?.name ?: ""
+    val initialBalanceText = existing?.let { Money.toInput(it.balance) } ?: ""
+    val initialRateText = existing?.let { Money.formatRate(it.annualRateBp).removeSuffix("%") } ?: ""
+    val initialMandatoryText = existing?.let { Money.toInput(it.mandatoryPayment) } ?: ""
+    val initialExtraText = existing?.let { if (it.plannedExtra == 0L) "" else Money.toInput(it.plannedExtra) } ?: ""
+    val initialNextDate = remember { existingState?.nextDueDate ?: LocalDate.now().plusMonths(1) }
+    val initialYearsText = if (isEdit) "" else "3"
+    val initialMonthsText = if (isEdit) "" else "0"
+    var name by remember { mutableStateOf(initialName) }
+    var balanceText by remember { mutableStateOf(initialBalanceText) }
+    var rateText by remember { mutableStateOf(initialRateText) }
+    var mandatoryText by remember { mutableStateOf(initialMandatoryText) }
     var mandatoryTouched by remember { mutableStateOf(isEdit) }
-    var extraText by remember {
-        mutableStateOf(existing?.let { if (it.plannedExtra == 0L) "" else Money.toInput(it.plannedExtra) } ?: "")
-    }
-    var nextDate by remember { mutableStateOf(existingState?.nextDueDate ?: LocalDate.now().plusMonths(1)) }
-    var yearsText by remember { mutableStateOf(if (isEdit) "" else "3") }
-    var monthsText by remember { mutableStateOf(if (isEdit) "" else "0") }
+    var extraText by remember { mutableStateOf(initialExtraText) }
+    var nextDate by remember { mutableStateOf(initialNextDate) }
+    var yearsText by remember { mutableStateOf(initialYearsText) }
+    var monthsText by remember { mutableStateOf(initialMonthsText) }
     var addToFree by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    val dirty = name != initialName || balanceText != initialBalanceText || rateText != initialRateText ||
+        mandatoryText != initialMandatoryText || extraText != initialExtraText || nextDate != initialNextDate ||
+        yearsText != initialYearsText || monthsText != initialMonthsText || addToFree
 
     val balance = Money.parseKopecks(balanceText)
     val rateBp: Long? = if (rateText.isBlank()) 0L else Money.bpFromPercentInput(rateText)
@@ -104,7 +111,11 @@ fun CreditFormSheet(
     }
     val preview = remember(previewState) { previewState?.let { CreditEngine.simulate(it) } }
 
-    AppBottomSheet(title = if (isEdit) "Условия кредита" else "Новый кредит", onDismiss = onDismiss) {
+    AppBottomSheet(
+        title = if (isEdit) "Условия кредита" else "Новый кредит",
+        onDismiss = onDismiss,
+        hasUnsavedChanges = dirty
+    ) {
         AppTextField(
             value = name,
             onValueChange = { name = it; error = null },
@@ -286,13 +297,16 @@ fun CreditPaySheet(
     val scope = rememberCoroutineScope()
     val state = remember(credit.id, credit.balance, credit.plannedExtra, credit.paidPeriods) { credit.toPlanState() }
     val defaults = remember(state) { CreditEngine.paymentDefaults(state) }
-    var earlyText by remember {
-        mutableStateOf(Money.toInput((initialEarlyOverride ?: defaults.plannedEarly).coerceIn(0L, defaults.maxEarly)))
+    val initialEarlyText = remember(state) {
+        Money.toInput((initialEarlyOverride ?: defaults.plannedEarly).coerceIn(0L, defaults.maxEarly))
     }
-    var paidDate by remember { mutableStateOf(LocalDate.now()) }
+    val initialPaidDate = remember { LocalDate.now() }
+    var earlyText by remember { mutableStateOf(initialEarlyText) }
+    var paidDate by remember { mutableStateOf(initialPaidDate) }
     var showDatePicker by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    val dirty = earlyText != initialEarlyText || paidDate != initialPaidDate
 
     val parsedEarly: Long? = if (earlyText.isBlank()) null else Money.parseKopecks(earlyText)
     val tooHigh = parsedEarly != null && parsedEarly > defaults.maxEarly
@@ -331,7 +345,7 @@ fun CreditPaySheet(
         }
     }
 
-    AppBottomSheet(title = "Платёж по кредиту", onDismiss = onDismiss) {
+    AppBottomSheet(title = "Платёж по кредиту", onDismiss = onDismiss, hasUnsavedChanges = dirty) {
         Text(credit.name, style = MaterialTheme.typography.titleMedium)
         Text(
             "Период: платёж до ${Dates.format(defaults.dueDate)}" +
@@ -449,7 +463,8 @@ fun CreditTargetDateSheet(
 ) {
     val scope = rememberCoroutineScope()
     val state = remember(credit.id, credit.balance, credit.plannedExtra, credit.paidPeriods) { credit.toPlanState() }
-    var pickedDate by remember { mutableStateOf(state.plannedPayoffDate ?: state.nextDueDate) }
+    val initialPickedDate = remember(state) { state.plannedPayoffDate ?: state.nextDueDate }
+    var pickedDate by remember { mutableStateOf(initialPickedDate) }
     var showDatePicker by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -462,7 +477,11 @@ fun CreditTargetDateSheet(
     }
     val previewProjection = remember(previewState) { previewState?.let { CreditEngine.simulate(it) } }
 
-    AppBottomSheet(title = "Изменить срок закрытия", onDismiss = onDismiss) {
+    AppBottomSheet(
+        title = "Изменить срок закрытия",
+        onDismiss = onDismiss,
+        hasUnsavedChanges = pickedDate != initialPickedDate
+    ) {
         Text(
             "Выберите дату, к которой хотите закрыть кредит. Приложение пересчитает досрочный платёж так, чтобы успеть к этому сроку.",
             style = MaterialTheme.typography.bodyMedium,

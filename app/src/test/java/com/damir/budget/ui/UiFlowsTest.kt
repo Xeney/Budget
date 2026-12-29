@@ -1,10 +1,16 @@
 package com.damir.budget.ui
 
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.lifecycle.ViewModelProvider
 import com.damir.budget.BudgetApp
+import com.damir.budget.data.AccentColor
 import com.damir.budget.data.OpKind
 import com.damir.budget.data.PayoutDraft
 import com.damir.budget.domain.DebtDirection
@@ -437,9 +443,122 @@ class UiSettingsFlowTest : UiTestBase() {
         clickText("Тёмная")
         waitDb { runBlocking { app.settingsRepository.settings.first().themeMode == com.damir.budget.data.ThemeMode.DARK } }
         snapshot("dark-settings.png")
+
+        // Wait until the "salary saved" snackbar disappears so it does not cover the swatches.
+        waitGone("Настройки зарплаты сохранены", timeout = 10_000)
+
+        // Accent color picker
+        scrollToText("Выбран: Зелёный")
+        composeRule.onNodeWithContentDescription("Цвет акцента: Синий").performClick()
+        composeRule.waitForIdle()
+        waitDb { runBlocking { app.settingsRepository.settings.first().accentColor == AccentColor.BLUE } }
+        waitText("Выбран: Синий")
+        snapshot("dark-settings-blue.png")
+
+        // Update button is available in the About section
+        scrollToText("Проверить обновления")
+        waitText("Проверить обновления")
+        waitText("версия 1.1.0", substring = true)
+        snapshot("settings-update-button.png")
+
         clickBackArrow()
         waitText("Свободно сейчас")
         waitText("Пришла зарплата?")
         snapshot("dark-overview.png")
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-xhdpi")
+class UiPlansSwipeFlowTest : UiTestBase() {
+    @Test
+    fun swipeBetweenPlanTabsAndSyncWithSegmentedTabs() {
+        waitText("Свободно сейчас")
+        runBlocking {
+            repo.createFund("Свайп-фонд", "", emptyList())
+            repo.createCredit(
+                name = "Свайп-кредит", balance = 100_000_00L, annualRateBp = 0L,
+                mandatoryPayment = 10_000_00L, plannedExtra = 0L, nextDueDate = today.plusDays(5)
+            )
+            repo.createPersonDebt(
+                personName = "Свайп-долг", direction = DebtDirection.OWED_BY_ME, note = "",
+                principal = 10_000_00L, annualRateBp = 0L, mode = PersonDebtMode.ANNUITY,
+                startDate = today, nextPaymentDate = today.plusMonths(1), endDate = today.plusMonths(10)
+            )
+        }
+        val vm = ViewModelProvider(composeRule.activity)[BudgetViewModel::class.java]
+        clickText("Планы")
+        waitText("Свайп-фонд")
+        waitDb { vm.plansTab.value == 0 }
+
+        composeRule.onNodeWithTag("plans_pager").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        waitDb { vm.plansTab.value == 1 }
+        waitText("Свайп-кредит")
+        snapshot("plans-swipe-credit.png")
+
+        composeRule.onNodeWithTag("plans_pager").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        waitDb { vm.plansTab.value == 2 }
+        waitText("Свайп-долг")
+        snapshot("plans-swipe-person.png")
+
+        composeRule.onNodeWithTag("plans_pager").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        waitDb { vm.plansTab.value == 1 }
+
+        clickText("Фонды")
+        composeRule.waitForIdle()
+        waitDb { vm.plansTab.value == 0 }
+        waitText("Свайп-фонд")
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-xhdpi")
+class UiUnsavedChangesFlowTest : UiTestBase() {
+    @Test
+    fun closingSheetWithTypedDataAsksForConfirmation() {
+        waitText("Свободно сейчас")
+
+        // A clean sheet closes without questions.
+        clickText("Расход")
+        waitText("Новый расход")
+        waitText("Продукты")
+        composeRule.onNodeWithContentDescription("Закрыть").performClick()
+        composeRule.waitForIdle()
+        waitGone("Новый расход")
+        assertTrue(runBlocking { repo.operations.first().isEmpty() })
+
+        // Typed data triggers the discard confirmation.
+        clickText("Расход")
+        waitText("Новый расход")
+        waitText("Продукты")
+        setField(0, "1500")
+        setField(1, "обед")
+        composeRule.onNodeWithContentDescription("Закрыть").performClick()
+        composeRule.waitForIdle()
+        waitText("Закрыть без сохранения?")
+        snapshot("unsaved-changes-dialog.png")
+
+        // "Do not close" keeps the sheet and the entered data.
+        clickText("Не закрывать")
+        composeRule.waitForIdle()
+        waitGone("Закрыть без сохранения?")
+        waitText("Новый расход")
+        assertEquals("1500", fieldText(0))
+        assertEquals("обед", fieldText(1))
+
+        // Second attempt: confirm discarding, nothing is saved.
+        composeRule.onNodeWithContentDescription("Закрыть").performClick()
+        composeRule.waitForIdle()
+        waitText("Закрыть без сохранения?")
+        clickText("Закрыть без сохранения")
+        composeRule.waitForIdle()
+        waitGone("Новый расход")
+        waitGone("Закрыть без сохранения?")
+        assertTrue(runBlocking { repo.operations.first().isEmpty() })
     }
 }
