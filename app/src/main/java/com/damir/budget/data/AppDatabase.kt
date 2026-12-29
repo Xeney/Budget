@@ -90,5 +90,20 @@ abstract class AppDatabase : RoomDatabase() {
                 )
             }
         }
+
+        override fun onOpen(db: SupportSQLiteDatabase) {
+            super.onOpen(db)
+            // Progress bases must always equal "current balance + actually repaid principal".
+            // This idempotent repair also fixes databases created by 1.0.x/1.1.0 where a manual
+            // balance edit was wrongly counted as repayment progress.
+            db.execSQL(
+                "UPDATE credits SET initialPrincipal = balance + COALESCE(" +
+                    "(SELECT SUM(principalPaid) FROM credit_payments WHERE creditId = credits.id), 0)"
+            )
+            db.execSQL(
+                "UPDATE person_debts SET initialPrincipal = principalBalance + COALESCE(" +
+                    "(SELECT SUM(principalPart) FROM person_debt_payments WHERE personDebtId = person_debts.id), 0)"
+            )
+        }
     }
 }

@@ -411,9 +411,13 @@ class BudgetRepository(private val db: AppDatabase) {
             mandatoryPayment = mandatoryPayment, plannedExtra = plannedExtra,
             nextDueDate = nextDueDate
         )
+        // A manual restatement of the balance is not a payment: keep the actually repaid
+        // principal unchanged and shift the progress base by the same delta.
+        val actualRepaid = (credit.initialPrincipal - credit.balance).coerceAtLeast(0L)
         dao.updateCredit(
             credit.copy(
-                name = cleanName, balance = balance, annualRateBp = annualRateBp,
+                name = cleanName, initialPrincipal = balance + actualRepaid, balance = balance,
+                annualRateBp = annualRateBp,
                 mandatoryPayment = mandatoryPayment, plannedExtra = newState.plannedExtra,
                 anchorDate = newState.anchorDate, paidPeriods = newState.paidPeriods,
                 targetPeriods = newState.targetPeriods, lastTermsChangeAt = now()
@@ -656,9 +660,13 @@ class BudgetRepository(private val db: AppDatabase) {
         require(principal > 0L) { "Сумма долга должна быть больше нуля" }
         require(annualRateBp >= 0L) { "Ставка не может быть отрицательной" }
         val state = normalizePersonState(principal, annualRateBp, mode, startDate, nextPaymentDate, endDate)
+        // A manual restatement of the debt is not a payment: keep the actually repaid
+        // principal unchanged so "Погашено" does not grow out of thin air.
+        val actualRepaid = (debt.initialPrincipal - debt.principalBalance).coerceAtLeast(0L)
         dao.updatePersonDebt(
             debt.copy(
-                personName = cleanName, note = note.trim(), principalBalance = principal,
+                personName = cleanName, note = note.trim(),
+                initialPrincipal = principal + actualRepaid, principalBalance = principal,
                 annualRateBp = annualRateBp, mode = mode, startDate = startDate,
                 nextPaymentDate = state.nextPaymentDate, endDate = endDate,
                 paymentDay = state.paymentDay, lastTermsChangeAt = now()
@@ -948,6 +956,9 @@ class BudgetRepository(private val db: AppDatabase) {
             dao.insertOperations(data.operations)
             dao.insertSalarySchedules(data.salarySchedule)
             dao.insertSalarySkips(data.salarySkips)
+            // Backups made by 1.0.x/1.1.0 may contain inflated progress bases; repair them on import.
+            dao.repairCreditProgressBases()
+            dao.repairPersonDebtProgressBases()
         }
     }
 

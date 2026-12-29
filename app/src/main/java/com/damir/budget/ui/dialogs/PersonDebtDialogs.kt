@@ -140,7 +140,8 @@ fun PersonDebtFormSheet(
             value = principalText,
             onValueChange = { principalText = it; error = null },
             label = if (isEdit) "Остаток долга" else "Сумма долга",
-            textSize = 20
+            textSize = 20,
+            supportingText = if (isEdit) "Ручное изменение остатка не считается погашением" else null
         )
         Spacer(Modifier.height(6.dp))
 

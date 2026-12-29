@@ -198,6 +198,9 @@ interface BudgetDao {
     @Query("DELETE FROM credit_payments WHERE id = :id")
     suspend fun deleteCreditPaymentById(id: Long)
 
+    @Query("UPDATE credits SET initialPrincipal = balance + COALESCE((SELECT SUM(principalPaid) FROM credit_payments WHERE creditId = credits.id), 0)")
+    suspend fun repairCreditProgressBases()
+
     // ---------- Person debts ----------
     @Query("SELECT * FROM person_debts ORDER BY closed ASC, id DESC")
     fun observePersonDebts(): Flow<List<PersonDebtEntity>>
@@ -240,6 +243,9 @@ interface BudgetDao {
 
     @Query("DELETE FROM person_debt_payments WHERE id = :id")
     suspend fun deletePersonDebtPaymentById(id: Long)
+
+    @Query("UPDATE person_debts SET initialPrincipal = principalBalance + COALESCE((SELECT SUM(principalPart) FROM person_debt_payments WHERE personDebtId = person_debts.id), 0)")
+    suspend fun repairPersonDebtProgressBases()
 
     // ---------- Salary ----------
     @Query("SELECT * FROM salary_schedule WHERE id = 1")

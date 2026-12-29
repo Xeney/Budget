@@ -398,7 +398,11 @@ class BudgetRepositoryTest {
         repo.setCreditExtra(creditId, 2_000_00L)
         assertEquals(beforeOps + 2, repo.operations.first().size) // expense + release
 
-        repo.importBackupJson(backup)
+        // Simulate an old backup where a manual balance edit inflated the progress base.
+        val legacyBackup = backup.replace("\"initialPrincipal\": 1000000", "\"initialPrincipal\": 1250000")
+        assertTrue(legacyBackup != backup)
+        repo.importBackupJson(legacyBackup)
+        assertEquals(10_000_00L, db.dao().getPersonDebt(payable)!!.initialPrincipal)
         assertEquals(beforeOps, repo.operations.first().size)
         assertEquals(beforeFree, db.dao().getFreeBalance())
         assertNotNull(db.dao().getCredit(creditId))
@@ -420,5 +424,85 @@ class BudgetRepositoryTest {
         assertTrue(csv.contains("Дата;Тип;Название"))
         assertTrue(csv.contains("Кредит"))
         assertTrue(csv.contains("Зарплата"))
+    }
+
+    @Test
+    fun `editing debt balance down is not counted as repayment progress`() = runBlocking {
+        // Initially 12 500 ₽, then agreed with mom to restate it to 10 000 ₽ (no payments yet).
+        val next = LocalDate.of(2026, 2, 1)
+        val end = LocalDate.of(2026, 11, 1)
+        val debtId = repo.createPersonDebt(
+            personName = "Мама", direction = DebtDirection.OWED_BY_ME, note = "",
+            principal = 12_500_00L, annualRateBp = 0L, mode = PersonDebtMode.ANNUITY,
+            startDate = LocalDate.of(2026, 1, 1), nextPaymentDate = next, endDate = end
+        )
+        repo.editPersonDebt(debtId, "Мама", "", 10_000_00L, 0L, PersonDebtMode.ANNUITY, LocalDate.of(2026, 1, 1), next, end)
+        var debt = db.dao().getPersonDebt(debtId)!!
+        assertEquals(10_000_00L, debt.principalBalance)
+        assertEquals(10_000_00L, debt.initialPrincipal)
+        assertEquals(0L, debt.initialPrincipal - debt.principalBalance) // 0% repaid, not 20%
+
+        // Reserving money still does not change the debt or progress.
+        repo.addIncome(LocalDate.of(2026, 1, 15), 20_000_00L, 13)
+        repo.reserveToPersonDebt(debtId, 10_000_00L, LocalDate.of(2026, 1, 15))
+        debt = db.dao().getPersonDebt(debtId)!!
+        assertEquals(10_000_00L, debt.principalBalance)
+        assertEquals(10_000_00L, debt.initialPrincipal)
+        assertEquals(10_000_00L, debt.reserved)
+
+        // Only a recorded payment reduces the debt and fills progress to 100%.
+        repo.payPersonDebt(debtId, 10_000_00L, next)
+        debt = db.dao().getPersonDebt(debtId)!!
+        assertTrue(debt.closed)
+        assertEquals(0L, debt.principalBalance)
+        assertEquals(10_000_00L, debt.initialPrincipal)
+        assertEquals(10_000_00L, debt.initialPrincipal - debt.principalBalance)
+    }
+
+    @Test
+    fun `manual balance edits preserve actually repaid principal for credit and person debt`() = runBlocking {
+        repo.addIncome(LocalDate.of(2026, 1, 1), 200_000_00L, 13)
+
+        // Credit: 100 000 ₽, paid 10 000 ₽, then balance restated to 80 000 ₽.
+        val creditId = repo.createCredit(
+            name = "Кредит", balance = 100_000_00L, annualRateBp = 0L,
+            mandatoryPayment = 10_000_00L, plannedExtra = 0L, nextDueDate = LocalDate.of(2026, 2, 1)
+        )
+        val creditPayment = repo.payCredit(creditId, 0L, LocalDate.of(2026, 2, 1))
+        assertEquals(10_000_00L, creditPayment.principalPaid)
+        var credit = db.dao().getCredit(creditId)!!
+        assertEquals(90_000_00L, credit.balance)
+        assertEquals(10_000_00L, credit.initialPrincipal - credit.balance)
+
+        repo.editCreditTerms(
+            creditId = creditId, name = "Кредит", balance = 80_000_00L, annualRateBp = 0L,
+            mandatoryPayment = 10_000_00L, plannedExtra = 0L, nextDueDate = LocalDate.of(2026, 3, 1)
+        )
+        credit = db.dao().getCredit(creditId)!!
+        assertEquals(80_000_00L, credit.balance)
+        assertEquals(90_000_00L, credit.initialPrincipal) // 80 000 остаток + 10 000 реально выплачено
+        assertEquals(10_000_00L, credit.initialPrincipal - credit.balance)
+
+        // Person debt: 12 500 ₽, paid 3 000 ₽, then balance restated to 8 000 ₽.
+        val debtId = repo.createPersonDebt(
+            personName = "Мама", direction = DebtDirection.OWED_BY_ME, note = "",
+            principal = 12_500_00L, annualRateBp = 0L, mode = PersonDebtMode.ANNUITY,
+            startDate = LocalDate.of(2026, 1, 1), nextPaymentDate = LocalDate.of(2026, 1, 1),
+            endDate = LocalDate.of(2026, 10, 1)
+        )
+        val debtPayment = repo.payPersonDebt(debtId, 3_000_00L, LocalDate.of(2026, 1, 1))
+        assertEquals(3_000_00L, debtPayment.principalPart)
+        var debt = db.dao().getPersonDebt(debtId)!!
+        assertEquals(9_500_00L, debt.principalBalance)
+        assertEquals(12_500_00L, debt.initialPrincipal)
+
+        repo.editPersonDebt(
+            debtId, "Мама", "", 8_000_00L, 0L, PersonDebtMode.ANNUITY,
+            LocalDate.of(2026, 1, 1), debt.nextPaymentDate, debt.endDate
+        )
+        debt = db.dao().getPersonDebt(debtId)!!
+        assertEquals(8_000_00L, debt.principalBalance)
+        assertEquals(11_000_00L, debt.initialPrincipal) // 8 000 остаток + 3 000 реально выплачено
+        assertEquals(3_000_00L, debt.initialPrincipal - debt.principalBalance)
     }
 }

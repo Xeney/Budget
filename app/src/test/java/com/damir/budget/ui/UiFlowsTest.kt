@@ -458,7 +458,7 @@ class UiSettingsFlowTest : UiTestBase() {
         // Update button is available in the About section
         scrollToText("Проверить обновления")
         waitText("Проверить обновления")
-        waitText("версия 1.1.0", substring = true)
+        waitText("версия 1.1.1", substring = true)
         snapshot("settings-update-button.png")
 
         clickBackArrow()
