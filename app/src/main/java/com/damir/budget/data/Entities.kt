@@ -26,7 +26,10 @@ enum class OpKind {
     PERSON_DEBT_COLLECTION,
     LOAN_RECEIVED,
     LOAN_ISSUED,
-    ADJUSTMENT
+    ADJUSTMENT,
+    SAVINGS_IN,
+    SAVINGS_OUT,
+    SAVINGS_PAYOUT
 }
 
 @Serializable
@@ -43,7 +46,8 @@ data class CategoryEntity(
     tableName = "operations",
     indices = [
         Index("date"), Index("categoryId"), Index("fundId"), Index("creditId"),
-        Index("personDebtId"), Index("salaryMonthKey"), Index("payoutRuleId")
+        Index("personDebtId"), Index("salaryMonthKey"), Index("payoutRuleId"),
+        Index("savingsJarId")
     ]
 )
 data class OperationEntity(
@@ -66,7 +70,8 @@ data class OperationEntity(
     val personDebtPaymentId: Long? = null,
     val salaryMonthKey: String? = null,
     val note: String = "",
-    val createdAt: Long = 0
+    val createdAt: Long = 0,
+    val savingsJarId: Long? = null
 )
 
 @Serializable
@@ -76,6 +81,32 @@ data class FundEntity(
     val name: String,
     val note: String = "",
     val balance: Long = 0,
+    val createdAt: Long = 0
+)
+
+@Serializable
+@Entity(tableName = "savings_jars")
+data class SavingsJarEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val note: String = "",
+    val targetAmount: Long,
+    val monthlyAmount: Long = 0,
+    @Serializable(with = LocalDateIsoSerializer::class) val targetDate: LocalDate? = null,
+    val balance: Long = 0,
+    val archived: Boolean = false,
+    val createdAt: Long = 0,
+    val archivedAt: Long? = null
+)
+
+@Serializable
+@Entity(tableName = "savings_goals", indices = [Index("jarId")])
+data class SavingsGoalEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val jarId: Long,
+    val name: String,
+    val amount: Long,
+    val orderIndex: Int = 0,
     val createdAt: Long = 0
 )
 
@@ -223,11 +254,13 @@ data class SalarySkipEntity(
 
 @Serializable
 data class BackupData(
-    val version: Int = 1,
+    val version: Int = 2,
     val exportedAt: Long = 0,
     val categories: List<CategoryEntity> = emptyList(),
     val operations: List<OperationEntity> = emptyList(),
     val funds: List<FundEntity> = emptyList(),
+    val savingsJars: List<SavingsJarEntity> = emptyList(),
+    val savingsGoals: List<SavingsGoalEntity> = emptyList(),
     val payoutRules: List<PayoutRuleEntity> = emptyList(),
     val credits: List<CreditEntity> = emptyList(),
     val creditPayments: List<CreditPaymentEntity> = emptyList(),

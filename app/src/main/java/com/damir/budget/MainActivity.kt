@@ -46,6 +46,7 @@ import com.damir.budget.data.ThemeMode
 import com.damir.budget.ui.BudgetViewModel
 import com.damir.budget.ui.screens.CreditDetailScreen
 import com.damir.budget.ui.screens.FundDetailScreen
+import com.damir.budget.ui.screens.JarDetailScreen
 import com.damir.budget.ui.screens.OperationsScreen
 import com.damir.budget.ui.screens.OverviewScreen
 import com.damir.budget.ui.screens.PersonDebtDetailScreen
@@ -145,6 +146,7 @@ private fun BudgetRoot(vm: BudgetViewModel) {
                     vm = vm,
                     onOpenSettings = { navController.navigate("settings") },
                     onOpenFund = { id -> navController.navigate("fund/$id") },
+                    onOpenJar = { id -> navController.navigate("jar/$id") },
                     onOpenCredit = { id -> navController.navigate("credit/$id") },
                     onOpenPersonDebt = { id -> navController.navigate("person/$id") },
                     onOpenPlans = { tab -> openPlans(tab) }
@@ -155,13 +157,15 @@ private fun BudgetRoot(vm: BudgetViewModel) {
                     vm = vm,
                     onOpenFund = { id -> navController.navigate("fund/$id") },
                     onOpenCredit = { id -> navController.navigate("credit/$id") },
-                    onOpenPersonDebt = { id -> navController.navigate("person/$id") }
+                    onOpenPersonDebt = { id -> navController.navigate("person/$id") },
+                    onOpenJar = { id -> navController.navigate("jar/$id") }
                 )
             }
             composable("plans") {
                 PlansScreen(
                     vm = vm,
                     onOpenFund = { id -> navController.navigate("fund/$id") },
+                    onOpenJar = { id -> navController.navigate("jar/$id") },
                     onOpenCredit = { id -> navController.navigate("credit/$id") },
                     onOpenPersonDebt = { id -> navController.navigate("person/$id") }
                 )
@@ -190,6 +194,13 @@ private fun BudgetRoot(vm: BudgetViewModel) {
             ) { entry ->
                 val id = entry.arguments?.getLong("id") ?: 0L
                 PersonDebtDetailScreen(vm = vm, debtId = id, onBack = { navController.popBackStack() })
+            }
+            composable(
+                route = "jar/{id}",
+                arguments = listOf(navArgument("id") { type = NavType.LongType })
+            ) { entry ->
+                val id = entry.arguments?.getLong("id") ?: 0L
+                JarDetailScreen(vm = vm, jarId = id, onBack = { navController.popBackStack() })
             }
         }
     }

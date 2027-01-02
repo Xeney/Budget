@@ -18,6 +18,7 @@ import androidx.compose.ui.test.swipeUp
 import com.damir.budget.BudgetApp
 import com.damir.budget.MainActivity
 import com.damir.budget.data.PayoutDraft
+import com.damir.budget.data.SavingsGoalDraft
 import com.damir.budget.domain.DebtDirection
 import com.damir.budget.domain.Money
 import com.damir.budget.domain.PersonDebtMode
@@ -76,6 +77,12 @@ class UiTourTest {
         }
     }
 
+    private fun waitGone(text: String, timeout: Long = 12_000) {
+        composeRule.waitUntil(timeout) {
+            composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
     private fun clickText(text: String, substring: Boolean = false) {
         waitText(text, substring)
         composeRule.onAllNodesWithText(text, substring = substring)[0].performClick()
@@ -117,6 +124,8 @@ class UiTourTest {
         val prev = today.minusMonths(1)
         runBlocking {
             repo.addIncome(prev.withDayOfMonth(5), 180_000_00L, 11, "Зарплата за прошлый месяц")
+            // Extra income keeps the free balance at 39 000 ₽ after adding the demo savings jar.
+            repo.addIncome(prev.withDayOfMonth(4), 25_000_00L, 13, "Премия")
             repo.addExpense(prev.withDayOfMonth(8), 35_000_00L, 2, "Аренда")
             repo.addExpense(prev.withDayOfMonth(10), 18_000_00L, 1, "Продукты")
             repo.addExpense(prev.withDayOfMonth(14), 7_000_00L, 3, "Бензин")
@@ -143,6 +152,19 @@ class UiTourTest {
 
             val vacation = repo.createFund("Отпуск", "Поездка летом", emptyList())
             repo.reserveToFund(vacation, 12_000_00L, today.minusDays(2))
+
+            val jar = repo.createSavingsJar(
+                name = "Отпуск на море", note = "Большая поездка летом",
+                targetAmount = 100_000_00L, monthlyAmount = 10_000_00L,
+                targetDate = today.plusMonths(8),
+                goals = listOf(
+                    SavingsGoalDraft("Квартира", 10_000_00L),
+                    SavingsGoalDraft("Билеты", 40_000_00L),
+                    SavingsGoalDraft("Еда", 30_000_00L),
+                    SavingsGoalDraft("Развлечения", 20_000_00L)
+                )
+            )
+            repo.depositToSavingsJar(jar, 25_000_00L, today.minusDays(2), "С декабрьской зарплаты")
 
             val mandatory = Money.annuityPayment(250_000_00L, 1550L, 24)
             val credit = repo.createCredit(
@@ -182,10 +204,24 @@ class UiTourTest {
         scrollToText("Мне должны")
         snapshot("03-overview-debts.png")
 
-        // Plans: funds / credits / people
+        // Plans: funds / savings jar / credits / people
         clickText("Планы")
         waitText("Обучение")
         snapshot("04-plans-funds.png")
+        clickText("Копилка")
+        waitText("Отпуск на море")
+        snapshot("plans-jar.png")
+        clickText("Отпуск на море")
+        waitText("План накоплений")
+        snapshot("jar-detail.png")
+        clickTextScrolled("Потратить")
+        waitText("Потратить из копилки")
+        snapshot("jar-spend-sheet.png")
+        composeRule.onNodeWithContentDescription("Закрыть").performClick()
+        composeRule.waitForIdle()
+        waitGone("Потратить из копилки")
+        clickBackArrow()
+        waitText("Отпуск на море")
         clickText("Кредиты")
         waitText("Автокредит")
         snapshot("05-plans-credits.png")
@@ -251,6 +287,9 @@ class UiTourTest {
         scrollToText("Динамика по дням")
         swipeListUp()
         snapshot("19-reports-month-dynamics.png")
+        scrollToText("Структура")
+        waitText("Нажмите на сектор", substring = true)
+        snapshot("reports-donut.png")
         scrollToText("Итоги")
         clickText("Год")
         composeRule.waitForIdle()
@@ -273,6 +312,14 @@ class UiTourTest {
         snapshot("23-settings-top.png")
         scrollToText("Категории")
         snapshot("24-settings-categories.png")
+        scrollToText("Выгрузить историю для ИИ", substring = true)
+        clickText("Выгрузить историю для ИИ (Markdown)")
+        waitText("История для ИИ")
+        waitText("Что попадёт в документ")
+        snapshot("settings-ai-export.png")
+        composeRule.onNodeWithContentDescription("Закрыть").performClick()
+        composeRule.waitForIdle()
+        waitGone("Что попадёт в документ")
         scrollToText("О приложении")
         snapshot("25-settings-about.png")
     }

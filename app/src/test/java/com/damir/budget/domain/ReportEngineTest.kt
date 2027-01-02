@@ -94,6 +94,32 @@ class ReportEngineTest {
     }
 
     @Test
+    fun `bars carry exact date ranges for drilldown`() {
+        val ops = listOf(
+            op(LocalDate.of(2026, 3, 10), OpKind.EXPENSE, 500_00L, expense = 500_00L, freeDelta = -500_00L),
+            op(LocalDate.of(2026, 4, 2), OpKind.INCOME, 1_000_00L, income = 1_000_00L, freeDelta = 1_000_00L)
+        )
+        val oneMonth = ReportEngine.buildReport(ops, categories, LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 31))
+        assertEquals(LocalDate.of(2026, 3, 10), oneMonth.bars[9].from)
+        assertEquals(LocalDate.of(2026, 3, 10), oneMonth.bars[9].to)
+
+        // Partial months: each bar's range is clamped to the selected period.
+        val partial = ReportEngine.buildReport(ops, categories, LocalDate.of(2026, 3, 5), LocalDate.of(2026, 4, 10))
+        assertEquals(BarGrouping.MONTH, partial.barGrouping)
+        assertEquals(LocalDate.of(2026, 3, 5), partial.bars[0].from)
+        assertEquals(LocalDate.of(2026, 3, 31), partial.bars[0].to)
+        assertEquals(LocalDate.of(2026, 4, 1), partial.bars[1].from)
+        assertEquals(LocalDate.of(2026, 4, 10), partial.bars[1].to)
+
+        val years = ReportEngine.buildReport(ops, categories, LocalDate.of(2024, 6, 1), LocalDate.of(2028, 2, 1))
+        assertEquals(BarGrouping.YEAR, years.barGrouping)
+        assertEquals(LocalDate.of(2024, 6, 1), years.bars[0].from)
+        assertEquals(LocalDate.of(2024, 12, 31), years.bars[0].to)
+        assertEquals(LocalDate.of(2028, 1, 1), years.bars[4].from)
+        assertEquals(LocalDate.of(2028, 2, 1), years.bars[4].to)
+    }
+
+    @Test
     fun `reversed custom dates are normalised`() {
         val ops = listOf(op(LocalDate.of(2026, 12, 10), OpKind.EXPENSE, 500_00L, expense = 500_00L, freeDelta = -500_00L))
         val report = ReportEngine.buildReport(ops, categories, LocalDate.of(2026, 12, 31), LocalDate.of(2026, 12, 1))

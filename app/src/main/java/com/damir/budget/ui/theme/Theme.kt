@@ -9,6 +9,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -177,6 +178,59 @@ private fun accentPalette(color: AccentColor): AccentPalette = when (color) {
 }
 
 fun accentPreviewColor(color: AccentColor): Color = accentPalette(color).preview
+
+@Composable
+fun isDarkThemeColors(): Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+/** Fixed semantic green for positive daily sums, independent of the chosen accent color. */
+@Composable
+fun plusAmountColor(): Color = if (isDarkThemeColors()) Color(0xFF7ED8A7) else Color(0xFF157A4B)
+
+/** Fixed semantic red for negative daily sums, independent of the chosen accent color. */
+@Composable
+fun minusAmountColor(): Color = if (isDarkThemeColors()) Color(0xFFFFA39D) else Color(0xFFB3261E)
+
+private val LightChartPalette = listOf(
+    Color(0xFF1F6E4E), // green
+    Color(0xFF2E5FA3), // blue
+    Color(0xFFB05A1B), // orange
+    Color(0xFF7A4B9E), // violet
+    Color(0xFFB23A62), // pink
+    Color(0xFF1F7C7C), // teal
+    Color(0xFF8A7A14), // olive gold
+    Color(0xFF9B3F3F), // brick
+    Color(0xFF5B6B8C), // slate blue
+    Color(0xFF7C5A3A), // brown
+    Color(0xFF3F7A52), // forest
+    Color(0xFF8C4C7A)  // plum
+)
+
+private val DarkChartPalette = listOf(
+    Color(0xFF7BCFA8), // green
+    Color(0xFF8AB8F5), // blue
+    Color(0xFFF2B27A), // orange
+    Color(0xFFC9A7EE), // violet
+    Color(0xFFF39AB8), // pink
+    Color(0xFF7BD0D0), // teal
+    Color(0xFFE3CD7A), // olive gold
+    Color(0xFFEE9A9A), // brick
+    Color(0xFFA8B6D9), // slate blue
+    Color(0xFFD6B18F), // brown
+    Color(0xFF8CC9A2), // forest
+    Color(0xFFDFA3CB)  // plum
+)
+
+/**
+ * Stable, theme-aware color for a category in the donut chart. Derived from the category id so the
+ * same category keeps its color in every period without storing extra data.
+ */
+@Composable
+fun categoryChartColor(categoryId: Long?): Color {
+    if (categoryId == null) return MaterialTheme.colorScheme.outline
+    val palette = if (isDarkThemeColors()) DarkChartPalette else LightChartPalette
+    val index = ((categoryId - 1L).coerceAtLeast(0L) % palette.size).toInt()
+    return palette[index]
+}
 
 private val AppTypography = Typography(
     displaySmall = TextStyle(

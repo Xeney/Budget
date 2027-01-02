@@ -1,10 +1,14 @@
 package com.damir.budget.data
 
 import androidx.room.withTransaction
+import com.damir.budget.BuildConfig
 import com.damir.budget.domain.CreditEngine
 import com.damir.budget.domain.Dates
 import com.damir.budget.domain.DebtDirection
 import com.damir.budget.domain.FundEngine
+import com.damir.budget.domain.HistoryData
+import com.damir.budget.domain.HistoryExportCounts
+import com.damir.budget.domain.HistoryExportEngine
 import com.damir.budget.domain.Money
 import com.damir.budget.domain.PayoutSpec
 import com.damir.budget.domain.PlanNeedKind
@@ -28,6 +32,11 @@ data class PayoutDraft(
     val firstDueDate: LocalDate,
     val recurrence: Recurrence,
     val categoryId: Long? = null
+)
+
+data class SavingsGoalDraft(
+    val name: String,
+    val amount: Long
 )
 
 data class ReminderSnapshot(
@@ -54,6 +63,8 @@ class BudgetRepository(private val db: AppDatabase) {
     val categories: Flow<List<CategoryEntity>> = dao.observeCategories()
     val operations: Flow<List<OperationEntity>> = dao.observeOperations()
     val funds: Flow<List<FundEntity>> = dao.observeFunds()
+    val savingsJars: Flow<List<SavingsJarEntity>> = dao.observeSavingsJars()
+    val savingsGoals: Flow<List<SavingsGoalEntity>> = dao.observeSavingsGoals()
     val payoutRules: Flow<List<PayoutRuleEntity>> = dao.observePayoutRules()
     val credits: Flow<List<CreditEntity>> = dao.observeCredits()
     val creditPayments: Flow<List<CreditPaymentEntity>> = dao.observeCreditPayments()
@@ -214,6 +225,14 @@ class BudgetRepository(private val db: AppDatabase) {
                 throw IllegalArgumentException("Платёж по долгу отменяется в карточке долга (последний платёж)")
             OpKind.LOAN_RECEIVED, OpKind.LOAN_ISSUED ->
                 throw IllegalArgumentException("Операция связана с долгом. Удалить её можно вместе с долгом, пока платежей не было.")
+            OpKind.SAVINGS_IN, OpKind.SAVINGS_OUT, OpKind.SAVINGS_PAYOUT -> {
+                val jarId = op.savingsJarId ?: throw IllegalArgumentException("Копилка не найдена")
+                val jar = dao.getSavingsJar(jarId) ?: throw IllegalArgumentException("Копилка не найдена")
+                val newBalance = jar.balance - op.reserveDelta
+                require(newBalance >= 0L) { "В копилке недостаточно денег для отмены этой операции" }
+                dao.updateSavingsJar(jar.copy(balance = newBalance))
+                dao.deleteOperation(op)
+            }
         }
     }
 
@@ -343,6 +362,167 @@ class BudgetRepository(private val db: AppDatabase) {
         )
         if (reserveUsed > 0L) dao.updateFund(fund.copy(balance = fund.balance - reserveUsed))
         opId
+    }
+
+    // ---------- Savings jars ----------
+    private fun normalizeGoals(goals: List<SavingsGoalDraft>): List<Pair<String, Long>> {
+        return goals.mapIndexed { index, goal ->
+            val clean = goal.name.trim()
+            require(clean.isNotEmpty()) { "Введите название цели ${index + 1}" }
+            require(clean.length <= 60) { "Слишком длинное название цели" }
+            require(goal.amount > 0L) { "Сумма цели «$clean» должна быть больше нуля" }
+            clean to goal.amount
+        }
+    }
+
+    private suspend fun insertGoals(jarId: Long, goals: List<Pair<String, Long>>, createdAt: Long) {
+        goals.forEachIndexed { index, (name, amount) ->
+            dao.insertSavingsGoal(
+                SavingsGoalEntity(
+                    jarId = jarId, name = name, amount = amount,
+                    orderIndex = index, createdAt = createdAt + index
+                )
+            )
+        }
+    }
+
+    suspend fun createSavingsJar(
+        name: String,
+        note: String,
+        targetAmount: Long,
+        monthlyAmount: Long,
+        targetDate: LocalDate?,
+        goals: List<SavingsGoalDraft>
+    ): Long = db.withTransaction {
+        val cleanName = name.trim()
+        require(cleanName.isNotEmpty()) { "Введите название копилки" }
+        require(cleanName.length <= 60) { "Слишком длинное название копилки" }
+        require(targetAmount > 0L) { "Цель копилки должна быть больше нуля" }
+        require(monthlyAmount >= 0L) { "Ежемесячный взнос не может быть отрицательным" }
+        val normalized = normalizeGoals(goals)
+        val goalsSum = normalized.sumOf { it.second }
+        require(goalsSum <= targetAmount) {
+            "Суммы целей (${Money.format(goalsSum)}) больше общей цели копилки (${Money.format(targetAmount)})"
+        }
+        val ts = now()
+        val jarId = dao.insertSavingsJar(
+            SavingsJarEntity(
+                name = cleanName, note = note.trim(), targetAmount = targetAmount,
+                monthlyAmount = monthlyAmount, targetDate = targetDate, balance = 0L,
+                archived = false, createdAt = ts
+            )
+        )
+        insertGoals(jarId, normalized, ts)
+        jarId
+    }
+
+    suspend fun updateSavingsJar(
+        jarId: Long,
+        name: String,
+        note: String,
+        targetAmount: Long,
+        monthlyAmount: Long,
+        targetDate: LocalDate?,
+        goals: List<SavingsGoalDraft>
+    ) = db.withTransaction {
+        val jar = dao.getSavingsJar(jarId) ?: throw IllegalArgumentException("Копилка не найдена")
+        val cleanName = name.trim()
+        require(cleanName.isNotEmpty()) { "Введите название копилки" }
+        require(cleanName.length <= 60) { "Слишком длинное название копилки" }
+        require(targetAmount > 0L) { "Цель копилки должна быть больше нуля" }
+        require(monthlyAmount >= 0L) { "Ежемесячный взнос не может быть отрицательным" }
+        val normalized = normalizeGoals(goals)
+        val goalsSum = normalized.sumOf { it.second }
+        require(goalsSum <= targetAmount) {
+            "Суммы целей (${Money.format(goalsSum)}) больше общей цели копилки (${Money.format(targetAmount)})"
+        }
+        dao.updateSavingsJar(
+            jar.copy(
+                name = cleanName, note = note.trim(), targetAmount = targetAmount,
+                monthlyAmount = monthlyAmount, targetDate = targetDate
+            )
+        )
+        // Goals have no own balances: saved amounts are derived from the common jar balance,
+        // so replacing the goal list is always safe.
+        dao.deleteGoalsForJar(jarId)
+        insertGoals(jarId, normalized, now())
+    }
+
+    suspend fun setSavingsJarArchived(jarId: Long, archived: Boolean) = db.withTransaction {
+        val jar = dao.getSavingsJar(jarId) ?: throw IllegalArgumentException("Копилка не найдена")
+        dao.updateSavingsJar(
+            jar.copy(archived = archived, archivedAt = if (archived) now() else null)
+        )
+    }
+
+    suspend fun deleteSavingsJar(jarId: Long) = db.withTransaction {
+        val jar = dao.getSavingsJar(jarId) ?: return@withTransaction
+        require(jar.balance == 0L) { "В копилке ещё есть деньги. Сначала верните их на свободные." }
+        require(dao.getOperationsBySavingsJar(jarId).isEmpty()) {
+            "В копилке уже есть история операций — удалить её нельзя. Можно отправить в архив."
+        }
+        dao.deleteGoalsForJar(jarId)
+        dao.deleteSavingsJar(jar)
+    }
+
+    suspend fun depositToSavingsJar(
+        jarId: Long,
+        amount: Long,
+        date: LocalDate = LocalDate.now(),
+        note: String = ""
+    ) = db.withTransaction {
+        require(amount > 0L) { "Сумма должна быть больше нуля" }
+        val jar = dao.getSavingsJar(jarId) ?: throw IllegalArgumentException("Копилка не найдена")
+        require(!jar.archived) { "Копилка в архиве — пополнение недоступно" }
+        require(dao.getFreeBalance() >= amount) { "Недостаточно свободных денег" }
+        dao.insertOperation(
+            OperationEntity(
+                date = date, kind = OpKind.SAVINGS_IN, title = "В копилку «${jar.name}»",
+                amount = amount, freeDelta = -amount, reserveDelta = amount, savingsJarId = jarId,
+                note = note.trim(), createdAt = now()
+            )
+        )
+        dao.updateSavingsJar(jar.copy(balance = jar.balance + amount))
+    }
+
+    suspend fun withdrawFromSavingsJar(
+        jarId: Long,
+        amount: Long,
+        date: LocalDate = LocalDate.now(),
+        note: String = ""
+    ) = db.withTransaction {
+        require(amount > 0L) { "Сумма должна быть больше нуля" }
+        val jar = dao.getSavingsJar(jarId) ?: throw IllegalArgumentException("Копилка не найдена")
+        require(jar.balance >= amount) { "В копилке только ${Money.format(jar.balance)}" }
+        dao.insertOperation(
+            OperationEntity(
+                date = date, kind = OpKind.SAVINGS_OUT, title = "Из копилки «${jar.name}»",
+                amount = amount, freeDelta = amount, reserveDelta = -amount, savingsJarId = jarId,
+                note = note.trim(), createdAt = now()
+            )
+        )
+        dao.updateSavingsJar(jar.copy(balance = jar.balance - amount))
+    }
+
+    suspend fun spendFromSavingsJar(
+        jarId: Long,
+        amount: Long,
+        categoryId: Long,
+        date: LocalDate = LocalDate.now(),
+        note: String = ""
+    ) = db.withTransaction {
+        require(amount > 0L) { "Сумма должна быть больше нуля" }
+        val jar = dao.getSavingsJar(jarId) ?: throw IllegalArgumentException("Копилка не найдена")
+        require(jar.balance >= amount) { "В копилке только ${Money.format(jar.balance)}" }
+        val category = requireCategory(categoryId, CategoryType.EXPENSE)
+        dao.insertOperation(
+            OperationEntity(
+                date = date, kind = OpKind.SAVINGS_PAYOUT, title = "Трата из копилки: ${jar.name}",
+                amount = amount, freeDelta = 0L, reserveDelta = -amount, expenseAmount = amount,
+                categoryId = category.id, savingsJarId = jarId, note = note.trim(), createdAt = now()
+            )
+        )
+        dao.updateSavingsJar(jar.copy(balance = jar.balance - amount))
     }
 
     // ---------- Credits ----------
@@ -831,6 +1011,18 @@ class BudgetRepository(private val db: AppDatabase) {
                         )
                         dao.updateFund(fund.copy(balance = fund.balance + item.amount))
                     }
+                    PlanNeedKind.SAVINGS_JAR -> {
+                        val jar = dao.getSavingsJar(item.refId) ?: throw IllegalArgumentException("Копилка не найдена")
+                        require(!jar.archived) { "Копилка «${jar.name}» в архиве" }
+                        dao.insertOperation(
+                            OperationEntity(
+                                date = date, kind = OpKind.SAVINGS_IN, title = "В копилку «${jar.name}»",
+                                amount = item.amount, freeDelta = -item.amount, reserveDelta = item.amount,
+                                savingsJarId = jar.id, note = "По плану на месяц", createdAt = createdAt
+                            )
+                        )
+                        dao.updateSavingsJar(jar.copy(balance = jar.balance + item.amount))
+                    }
                     PlanNeedKind.CREDIT -> {
                         val credit = dao.getCredit(item.refId) ?: throw IllegalArgumentException("Кредит не найден")
                         require(!credit.closed) { "Кредит «${credit.name}» уже закрыт" }
@@ -910,11 +1102,13 @@ class BudgetRepository(private val db: AppDatabase) {
     // ---------- Backup / export ----------
     suspend fun exportBackupJson(): String {
         val backup = BackupData(
-            version = 1,
+            version = 2,
             exportedAt = now(),
             categories = dao.getCategories(),
             operations = dao.getOperations().sortedBy { it.id },
             funds = dao.getFunds(),
+            savingsJars = dao.getSavingsJars(),
+            savingsGoals = dao.getSavingsGoals(),
             payoutRules = dao.getPayoutRules(),
             credits = dao.getCredits(),
             creditPayments = dao.getAllCreditPayments(),
@@ -932,9 +1126,11 @@ class BudgetRepository(private val db: AppDatabase) {
         } catch (e: Exception) {
             throw IllegalArgumentException("Файл не похож на резервную копию приложения")
         }
-        require(data.version == 1) { "Резервная копия создана несовместимой версией приложения" }
+        require(data.version in 1..2) { "Резервная копия создана несовместимой версией приложения" }
         db.withTransaction {
             dao.clearOperations()
+            dao.clearSavingsGoals()
+            dao.clearSavingsJars()
             dao.clearPayoutRules()
             dao.clearFunds()
             dao.clearCreditPayments()
@@ -948,6 +1144,8 @@ class BudgetRepository(private val db: AppDatabase) {
             dao.insertCategories(data.categories)
             dao.insertCategoriesIgnore(AppDatabase.DEFAULT_CATEGORIES)
             dao.insertFunds(data.funds)
+            dao.insertSavingsJars(data.savingsJars)
+            dao.insertSavingsGoals(data.savingsGoals)
             dao.insertPayoutRules(data.payoutRules)
             dao.insertCredits(data.credits)
             dao.insertCreditPayments(data.creditPayments)
@@ -961,6 +1159,31 @@ class BudgetRepository(private val db: AppDatabase) {
             dao.repairPersonDebtProgressBases()
         }
     }
+
+    private suspend fun loadHistoryData(): HistoryData = HistoryData(
+        operations = dao.getOperations(),
+        categories = dao.getCategories(),
+        funds = dao.getFunds(),
+        payoutRules = dao.getPayoutRules(),
+        savingsJars = dao.getSavingsJars(),
+        savingsGoals = dao.getSavingsGoals(),
+        credits = dao.getCredits(),
+        creditPayments = dao.getAllCreditPayments(),
+        personDebts = dao.getPersonDebts(),
+        personDebtPayments = dao.getAllPersonDebtPayments(),
+        salarySchedule = dao.getSalarySchedule(),
+        salarySkips = dao.getSalarySkips()
+    )
+
+    suspend fun historyExportCounts(from: LocalDate, to: LocalDate): HistoryExportCounts =
+        HistoryExportEngine.counts(loadHistoryData(), from, to)
+
+    suspend fun exportHistoryMarkdown(
+        from: LocalDate,
+        to: LocalDate,
+        generatedAt: LocalDate = LocalDate.now(),
+        appVersion: String = BuildConfig.VERSION_NAME
+    ): String = HistoryExportEngine.build(loadHistoryData(), from, to, generatedAt, appVersion)
 
     suspend fun exportOperationsCsv(): String {
         val ops = dao.getOperations().sortedWith(compareBy<OperationEntity> { it.date }.thenBy { it.id })
@@ -1002,6 +1225,9 @@ class BudgetRepository(private val db: AppDatabase) {
         OpKind.LOAN_RECEIVED -> "Получено в долг"
         OpKind.LOAN_ISSUED -> "Выдано в долг"
         OpKind.ADJUSTMENT -> "Корректировка баланса"
+        OpKind.SAVINGS_IN -> "Отложено в копилку"
+        OpKind.SAVINGS_OUT -> "Возврат из копилки"
+        OpKind.SAVINGS_PAYOUT -> "Трата из копилки"
     }
 
     // ---------- Reminders snapshot ----------

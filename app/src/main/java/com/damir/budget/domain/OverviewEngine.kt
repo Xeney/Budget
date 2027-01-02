@@ -8,10 +8,11 @@ import com.damir.budget.data.PayoutRuleEntity
 import com.damir.budget.data.PersonDebtEntity
 import com.damir.budget.data.SalaryScheduleEntity
 import com.damir.budget.data.SalarySkipEntity
+import com.damir.budget.data.SavingsJarEntity
 import java.time.LocalDate
 import java.time.YearMonth
 
-enum class PlanNeedKind { FUND, CREDIT, PERSON_DEBT }
+enum class PlanNeedKind { FUND, SAVINGS_JAR, CREDIT, PERSON_DEBT }
 
 data class PlanNeed(
     val key: String,
@@ -73,9 +74,10 @@ object OverviewEngine {
     /**
      * What should be reserved or paid this month:
      *  - monthly contribution to funds with scheduled payouts;
+     *  - monthly contribution to savings jars that have both a target and a monthly amount;
      *  - next credit payment if it is due this month (or overdue);
      *  - next payment on personal debts I owe if it is due this month (or overdue).
-     * Already reserved amounts are subtracted. Items with zero remaining need are omitted.
+     * Already reserved/deposited amounts are subtracted. Items with zero remaining need are omitted.
      */
     fun planNeeds(
         today: LocalDate,
@@ -83,7 +85,8 @@ object OverviewEngine {
         rules: List<PayoutRuleEntity>,
         operations: List<OperationEntity>,
         credits: List<CreditEntity>,
-        personDebts: List<PersonDebtEntity>
+        personDebts: List<PersonDebtEntity>,
+        savingsJars: List<SavingsJarEntity> = emptyList()
     ): List<PlanNeed> {
         val result = ArrayList<PlanNeed>()
         val endOfMonth = YearMonth.from(today).atEndOfMonth()
@@ -105,6 +108,25 @@ object OverviewEngine {
                         subtitle = "на «${nearest.rule.title}» до ${Dates.formatShort(nearest.dueDate)}$overdue · ${plan.monthsLeft} мес.",
                         amount = plan.monthlyNeed,
                         dueDate = nearest.dueDate
+                    )
+                }
+            }
+        }
+
+        savingsJars.filter { !it.archived && it.targetAmount > 0L && it.monthlyAmount > 0L }.forEach { jar ->
+            val remainingToTarget = (jar.targetAmount - jar.balance).coerceAtLeast(0L)
+            if (remainingToTarget > 0L) {
+                val plan = SavingsEngine.plan(jar, emptyList(), operations, today)
+                val need = minOf(plan.monthlyRemaining, remainingToTarget)
+                if (need > 0L) {
+                    result += PlanNeed(
+                        key = "jar:${jar.id}",
+                        kind = PlanNeedKind.SAVINGS_JAR,
+                        refId = jar.id,
+                        title = "Копилка «${jar.name}»",
+                        subtitle = "ежемесячный взнос · до цели ${Money.format(remainingToTarget)}",
+                        amount = need,
+                        dueDate = null
                     )
                 }
             }

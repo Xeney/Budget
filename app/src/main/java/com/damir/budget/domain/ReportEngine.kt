@@ -29,7 +29,10 @@ data class CategorySlice(
 data class ReportBar(
     val label: String,
     val income: Long,
-    val expense: Long
+    val expense: Long,
+    /** Inclusive period covered by this bar (used for tapping a bar to open its operations). */
+    val from: LocalDate,
+    val to: LocalDate
 )
 
 data class PeriodReport(
@@ -107,7 +110,8 @@ object ReportEngine {
                     }
                 }
                 bars = MutableList(days) { i ->
-                    ReportBar(label = (i + 1).toString(), income = inc[i], expense = exp[i])
+                    val date = start.plusDays(i.toLong())
+                    ReportBar(label = (i + 1).toString(), income = inc[i], expense = exp[i], from = date, to = date)
                 }
             }
             months <= 36 -> {
@@ -128,7 +132,11 @@ object ReportEngine {
                     } else {
                         MONTHS_SHORT[ym.monthValue - 1]
                     }
-                    ReportBar(label = label, income = inc[i], expense = exp[i])
+                    ReportBar(
+                        label = label, income = inc[i], expense = exp[i],
+                        from = maxOf(start, ym.atDay(1)),
+                        to = minOf(end, ym.atEndOfMonth())
+                    )
                 }
             }
             else -> {
@@ -145,7 +153,14 @@ object ReportEngine {
                         exp[idx] += op.expenseAmount
                     }
                 }
-                bars = MutableList(years) { i -> ReportBar(label = (startYear + i).toString(), income = inc[i], expense = exp[i]) }
+                bars = MutableList(years) { i ->
+                    val year = startYear + i
+                    ReportBar(
+                        label = year.toString(), income = inc[i], expense = exp[i],
+                        from = maxOf(start, LocalDate.of(year, 1, 1)),
+                        to = minOf(end, LocalDate.of(year, 12, 31))
+                    )
+                }
             }
         }
 

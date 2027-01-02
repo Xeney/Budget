@@ -14,4 +14,7 @@ fun opKindTitle(kind: OpKind): String = when (kind) {
     OpKind.LOAN_RECEIVED -> "Получено в долг"
     OpKind.LOAN_ISSUED -> "Выдано в долг"
     OpKind.ADJUSTMENT -> "Корректировка свободного остатка"
+    OpKind.SAVINGS_IN -> "Отложено в копилку"
+    OpKind.SAVINGS_OUT -> "Возврат из копилки"
+    OpKind.SAVINGS_PAYOUT -> "Трата из копилки"
 }

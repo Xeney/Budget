@@ -458,7 +458,7 @@ class UiSettingsFlowTest : UiTestBase() {
         // Update button is available in the About section
         scrollToText("Проверить обновления")
         waitText("Проверить обновления")
-        waitText("версия 1.1.1", substring = true)
+        waitText("версия 1.2.0", substring = true)
         snapshot("settings-update-button.png")
 
         clickBackArrow()
@@ -477,6 +477,10 @@ class UiPlansSwipeFlowTest : UiTestBase() {
         waitText("Свободно сейчас")
         runBlocking {
             repo.createFund("Свайп-фонд", "", emptyList())
+            repo.createSavingsJar(
+                "Свайп-копилка", "", 50_000_00L, 5_000_00L, null,
+                listOf(com.damir.budget.data.SavingsGoalDraft("Цель", 25_000_00L))
+            )
             repo.createCredit(
                 name = "Свайп-кредит", balance = 100_000_00L, annualRateBp = 0L,
                 mandatoryPayment = 10_000_00L, plannedExtra = 0L, nextDueDate = today.plusDays(5)
@@ -495,18 +499,24 @@ class UiPlansSwipeFlowTest : UiTestBase() {
         composeRule.onNodeWithTag("plans_pager").performTouchInput { swipeLeft() }
         composeRule.waitForIdle()
         waitDb { vm.plansTab.value == 1 }
+        waitText("Свайп-копилка")
+        snapshot("plans-swipe-jar.png")
+
+        composeRule.onNodeWithTag("plans_pager").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        waitDb { vm.plansTab.value == 2 }
         waitText("Свайп-кредит")
         snapshot("plans-swipe-credit.png")
 
         composeRule.onNodeWithTag("plans_pager").performTouchInput { swipeLeft() }
         composeRule.waitForIdle()
-        waitDb { vm.plansTab.value == 2 }
+        waitDb { vm.plansTab.value == 3 }
         waitText("Свайп-долг")
         snapshot("plans-swipe-person.png")
 
         composeRule.onNodeWithTag("plans_pager").performTouchInput { swipeRight() }
         composeRule.waitForIdle()
-        waitDb { vm.plansTab.value == 1 }
+        waitDb { vm.plansTab.value == 2 }
 
         clickText("Фонды")
         composeRule.waitForIdle()

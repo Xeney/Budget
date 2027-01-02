@@ -94,6 +94,9 @@ interface BudgetDao {
     @Query("SELECT * FROM operations WHERE personDebtId = :debtId ORDER BY date DESC, id DESC")
     suspend fun getOperationsByPersonDebt(debtId: Long): List<OperationEntity>
 
+    @Query("SELECT * FROM operations WHERE savingsJarId = :jarId ORDER BY date DESC, id DESC")
+    suspend fun getOperationsBySavingsJar(jarId: Long): List<OperationEntity>
+
     @Query("SELECT payoutDueDate FROM operations WHERE kind = 'FUND_PAYOUT' AND payoutRuleId = :ruleId AND payoutDueDate IS NOT NULL")
     suspend fun getPaidPayoutDates(ruleId: Long): List<LocalDate>
 
@@ -154,6 +157,46 @@ interface BudgetDao {
 
     @Query("DELETE FROM payout_rules WHERE id = :id")
     suspend fun deletePayoutRuleById(id: Long)
+
+    // ---------- Savings jars & goals ----------
+    @Query("SELECT * FROM savings_jars ORDER BY archived ASC, id DESC")
+    fun observeSavingsJars(): Flow<List<SavingsJarEntity>>
+
+    @Query("SELECT * FROM savings_jars ORDER BY archived ASC, id DESC")
+    suspend fun getSavingsJars(): List<SavingsJarEntity>
+
+    @Query("SELECT * FROM savings_jars WHERE id = :id")
+    suspend fun getSavingsJar(id: Long): SavingsJarEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertSavingsJar(jar: SavingsJarEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSavingsJars(jars: List<SavingsJarEntity>)
+
+    @Update
+    suspend fun updateSavingsJar(jar: SavingsJarEntity)
+
+    @Delete
+    suspend fun deleteSavingsJar(jar: SavingsJarEntity)
+
+    @Query("SELECT * FROM savings_goals ORDER BY jarId, orderIndex, id")
+    fun observeSavingsGoals(): Flow<List<SavingsGoalEntity>>
+
+    @Query("SELECT * FROM savings_goals ORDER BY jarId, orderIndex, id")
+    suspend fun getSavingsGoals(): List<SavingsGoalEntity>
+
+    @Query("SELECT * FROM savings_goals WHERE jarId = :jarId ORDER BY orderIndex, id")
+    suspend fun getGoalsForJar(jarId: Long): List<SavingsGoalEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertSavingsGoal(goal: SavingsGoalEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSavingsGoals(goals: List<SavingsGoalEntity>)
+
+    @Query("DELETE FROM savings_goals WHERE jarId = :jarId")
+    suspend fun deleteGoalsForJar(jarId: Long)
 
     // ---------- Credits ----------
     @Query("SELECT * FROM credits ORDER BY closed ASC, id DESC")
@@ -284,6 +327,12 @@ interface BudgetDao {
 
     @Query("DELETE FROM funds")
     suspend fun clearFunds()
+
+    @Query("DELETE FROM savings_goals")
+    suspend fun clearSavingsGoals()
+
+    @Query("DELETE FROM savings_jars")
+    suspend fun clearSavingsJars()
 
     @Query("DELETE FROM payout_rules")
     suspend fun clearPayoutRules()

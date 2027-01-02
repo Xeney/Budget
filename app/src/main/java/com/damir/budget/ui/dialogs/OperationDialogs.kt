@@ -289,7 +289,7 @@ fun PlanAllocationSheet(
 
     AppBottomSheet(title = "Разложить по плану", onDismiss = onDismiss, hasUnsavedChanges = dirty) {
         Text(
-            "Деньги перейдут из свободных в фонды и резервы — это не расход. Суммы можно изменить.",
+            "Деньги перейдут из свободных в фонды, копилки и резервы — это не расход. Суммы можно изменить.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

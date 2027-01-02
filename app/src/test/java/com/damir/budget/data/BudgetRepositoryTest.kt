@@ -5,9 +5,12 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.damir.budget.domain.DebtDirection
+import com.damir.budget.domain.OverviewEngine
 import com.damir.budget.domain.PersonDebtMode
+import com.damir.budget.domain.PlanNeedKind
 import com.damir.budget.domain.Recurrence
 import com.damir.budget.domain.ReportEngine
+import com.damir.budget.domain.SavingsEngine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -388,7 +391,7 @@ class BudgetRepositoryTest {
         repo.saveSalarySchedule(90_000_00L, 10, true)
 
         val backup = repo.exportBackupJson()
-        assertTrue(backup.contains("\"version\": 1"))
+        assertTrue(backup.contains("\"version\": 2"))
         val beforeOps = repo.operations.first().size
         val beforeFree = db.dao().getFreeBalance()
 
@@ -504,5 +507,192 @@ class BudgetRepositoryTest {
         assertEquals(8_000_00L, debt.principalBalance)
         assertEquals(11_000_00L, debt.initialPrincipal) // 8 000 остаток + 3 000 реально выплачено
         assertEquals(3_000_00L, debt.initialPrincipal - debt.principalBalance)
+    }
+
+    @Test
+    fun `savings jar common balance, proportional goals, spend and withdraw`() = runBlocking {
+        repo.addIncome(LocalDate.of(2026, 1, 1), 200_000_00L, 13)
+        val goals = listOf(
+            SavingsGoalDraft("Квартира", 10_000_00L),
+            SavingsGoalDraft("Билеты", 40_000_00L),
+            SavingsGoalDraft("Еда", 30_000_00L),
+            SavingsGoalDraft("Развлечения", 20_000_00L)
+        )
+        val jarId = repo.createSavingsJar(
+            name = "Отпуск", note = "Поездка летом", targetAmount = 100_000_00L,
+            monthlyAmount = 10_000_00L, targetDate = null, goals = goals
+        )
+        assertEquals(4, db.dao().getGoalsForJar(jarId).size)
+
+        // Reject goals whose sum exceeds the jar target.
+        var rejected = false
+        try {
+            repo.createSavingsJar(
+                "Слишком много", "", 10_000_00L, 0L, null,
+                listOf(SavingsGoalDraft("A", 6_000_00L), SavingsGoalDraft("B", 5_000_00L))
+            )
+        } catch (e: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue(rejected)
+
+        repo.depositToSavingsJar(jarId, 25_000_00L, LocalDate.of(2026, 1, 2), "С зарплаты")
+        var jar = db.dao().getSavingsJar(jarId)!!
+        assertEquals(25_000_00L, jar.balance)
+        assertEquals(175_000_00L, db.dao().getFreeBalance())
+        var plan = SavingsEngine.plan(
+            jar, db.dao().getGoalsForJar(jarId), repo.operations.first(), LocalDate.of(2026, 1, 15)
+        )
+        assertEquals(listOf(2_500_00L, 10_000_00L, 7_500_00L, 5_000_00L), plan.goals.map { it.saved })
+        assertEquals(75_000_00L, plan.remaining)
+        assertEquals(25_000_00L, plan.depositedThisMonth)
+
+        // Deposit into the jar is a transfer, not an expense.
+        var report = ReportEngine.buildReport(repo.operations.first(), repo.categories.first(), LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31))
+        assertEquals(0L, report.totals.expense)
+        assertEquals(200_000_00L, report.totals.income)
+        assertEquals(25_000_00L, report.totals.reserveIn)
+
+        // Spending from the jar is an expense and does not touch free money.
+        repo.spendFromSavingsJar(jarId, 4_000_00L, 9L, LocalDate.of(2026, 1, 5), "Кино")
+        jar = db.dao().getSavingsJar(jarId)!!
+        assertEquals(21_000_00L, jar.balance)
+        assertEquals(175_000_00L, db.dao().getFreeBalance())
+        val spent = repo.operations.first().first { it.kind == OpKind.SAVINGS_PAYOUT }
+        assertEquals(4_000_00L, spent.expenseAmount)
+        assertEquals(-4_000_00L, spent.reserveDelta)
+        assertEquals(0L, spent.freeDelta)
+        assertEquals("Развлечения", spent.categoryId?.let { id -> repo.categories.first().first { it.id == id }.name })
+        report = ReportEngine.buildReport(repo.operations.first(), repo.categories.first(), LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31))
+        assertEquals(4_000_00L, report.totals.expense)
+        assertEquals("Развлечения", report.expenseByCategory.single().name)
+
+        // Returning money to free is neither income nor expense.
+        repo.withdrawFromSavingsJar(jarId, 1_000_00L, LocalDate.of(2026, 1, 6), "Наличные")
+        assertEquals(20_000_00L, db.dao().getSavingsJar(jarId)!!.balance)
+        assertEquals(176_000_00L, db.dao().getFreeBalance())
+        report = ReportEngine.buildReport(repo.operations.first(), repo.categories.first(), LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31))
+        assertEquals(4_000_00L, report.totals.expense)
+        assertEquals(200_000_00L, report.totals.income)
+
+        // Deleting the spend operation restores the jar and removes the expense.
+        repo.deleteOperation(spent.id)
+        assertEquals(24_000_00L, db.dao().getSavingsJar(jarId)!!.balance)
+        assertEquals(176_000_00L, db.dao().getFreeBalance())
+        report = ReportEngine.buildReport(repo.operations.first(), repo.categories.first(), LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31))
+        assertEquals(0L, report.totals.expense)
+    }
+
+    @Test
+    fun `savings jar appears in plan only with target and monthly contribution`() = runBlocking {
+        val today = LocalDate.now()
+        repo.addIncome(today.minusDays(2), 100_000_00L, 13)
+        val jarId = repo.createSavingsJar(
+            name = "Отпуск", note = "", targetAmount = 100_000_00L,
+            monthlyAmount = 10_000_00L, targetDate = null,
+            goals = listOf(SavingsGoalDraft("Билеты", 50_000_00L))
+        )
+        repo.createSavingsJar("Без взноса", "", 50_000_00L, 0L, null, emptyList())
+        val archivedId = repo.createSavingsJar("Архив", "", 100_000_00L, 5_000_00L, null, emptyList())
+        repo.setSavingsJarArchived(archivedId, true)
+
+        var needs = OverviewEngine.planNeeds(
+            today, emptyList(), emptyList(), repo.operations.first(), emptyList(), emptyList(),
+            repo.savingsJars.first()
+        )
+        assertEquals(1, needs.size)
+        val need = needs.single()
+        assertEquals(PlanNeedKind.SAVINGS_JAR, need.kind)
+        assertEquals(jarId, need.refId)
+        assertEquals(10_000_00L, need.amount)
+
+        // Already deposited in this month reduces the remaining plan amount.
+        repo.depositToSavingsJar(jarId, 4_000_00L, today, "")
+        needs = OverviewEngine.planNeeds(
+            today, emptyList(), emptyList(), repo.operations.first(), emptyList(), emptyList(),
+            repo.savingsJars.first()
+        )
+        assertEquals(6_000_00L, needs.single().amount)
+
+        // Plan allocation puts the remaining amount into the jar as a transfer.
+        repo.allocatePlan(listOf(PlanAllocation(PlanNeedKind.SAVINGS_JAR, jarId, 6_000_00L)), today)
+        assertEquals(10_000_00L, db.dao().getSavingsJar(jarId)!!.balance)
+        assertEquals(90_000_00L, db.dao().getFreeBalance())
+        val planOp = repo.operations.first().first { it.kind == OpKind.SAVINGS_IN && it.note == "По плану на месяц" }
+        assertEquals(6_000_00L, planOp.amount)
+        assertEquals(jarId, planOp.savingsJarId)
+        needs = OverviewEngine.planNeeds(
+            today, emptyList(), emptyList(), repo.operations.first(), emptyList(), emptyList(),
+            repo.savingsJars.first()
+        )
+        // The monthly contribution for this month is fulfilled; the next month would show it again.
+        assertTrue(needs.none { it.kind == PlanNeedKind.SAVINGS_JAR && it.refId == jarId })
+    }
+
+    @Test
+    fun `savings jar archive, delete rules and backup roundtrip`() = runBlocking {
+        repo.addIncome(LocalDate.of(2026, 1, 1), 50_000_00L, 13)
+        val jarId = repo.createSavingsJar(
+            "Копилка", "заметка", 30_000_00L, 5_000_00L, LocalDate.of(2026, 12, 31),
+            listOf(SavingsGoalDraft("Цель", 20_000_00L))
+        )
+        repo.depositToSavingsJar(jarId, 5_000_00L, LocalDate.of(2026, 1, 2), "первый взнос")
+        repo.setSavingsJarArchived(jarId, true)
+        assertTrue(db.dao().getSavingsJar(jarId)!!.archived)
+        // Archived jars cannot be topped up but can still be returned/spent.
+        var rejected = false
+        try {
+            repo.depositToSavingsJar(jarId, 1_000_00L, LocalDate.of(2026, 1, 3))
+        } catch (e: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue(rejected)
+        repo.withdrawFromSavingsJar(jarId, 1_000_00L, LocalDate.of(2026, 1, 4))
+        assertEquals(4_000_00L, db.dao().getSavingsJar(jarId)!!.balance)
+
+        val backup = repo.exportBackupJson()
+        assertTrue(backup.contains("\"version\": 2"))
+        assertTrue(backup.contains("savingsJars"))
+        assertTrue(backup.contains("Цель"))
+        repo.withdrawFromSavingsJar(jarId, 4_000_00L, LocalDate.of(2026, 1, 5))
+        repo.importBackupJson(backup)
+        val restored = db.dao().getSavingsJar(jarId)!!
+        assertEquals(4_000_00L, restored.balance)
+        assertEquals(30_000_00L, restored.targetAmount)
+        assertTrue(restored.archived)
+        assertEquals(LocalDate.of(2026, 12, 31), restored.targetDate)
+        assertEquals(listOf("Цель"), db.dao().getGoalsForJar(jarId).map { it.name })
+        assertEquals(1, repo.operations.first().count { it.savingsJarId == jarId && it.kind == OpKind.SAVINGS_IN })
+
+        // A jar with money or history cannot be deleted; an empty jar can.
+        rejected = false
+        try {
+            repo.deleteSavingsJar(jarId)
+        } catch (e: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue(rejected)
+        repo.withdrawFromSavingsJar(jarId, 4_000_00L, LocalDate.of(2026, 1, 6))
+        // History still exists, so deletion is still refused even with zero balance.
+        rejected = false
+        try {
+            repo.deleteSavingsJar(jarId)
+        } catch (e: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue(rejected)
+        val emptyId = repo.createSavingsJar("Пустая", "", 10_000_00L, 0L, null, emptyList())
+        repo.deleteSavingsJar(emptyId)
+        assertNull(db.dao().getSavingsJar(emptyId))
+
+        // Old backups without savings fields (version 1) still import.
+        val legacy = backup
+            .replace("\"version\": 2", "\"version\": 1")
+            .replace(Regex("\"savingsJars\": \\[.*?],\\n    \"savingsGoals\": \\[.*?],\\n", setOf(RegexOption.DOT_MATCHES_ALL)), "")
+        assertFalse(legacy.contains("savingsJars"))
+        repo.importBackupJson(legacy)
+        assertTrue(repo.savingsJars.first().isEmpty())
+        assertTrue(repo.savingsGoals.first().isEmpty())
+        assertEquals(1, repo.operations.first().count { it.kind == OpKind.SAVINGS_IN && it.savingsJarId == jarId })
     }
 }

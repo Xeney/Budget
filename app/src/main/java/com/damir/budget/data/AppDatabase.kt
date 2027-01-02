@@ -5,6 +5,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
@@ -12,6 +13,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CategoryEntity::class,
         OperationEntity::class,
         FundEntity::class,
+        SavingsJarEntity::class,
+        SavingsGoalEntity::class,
         PayoutRuleEntity::class,
         CreditEntity::class,
         CreditPaymentEntity::class,
@@ -20,7 +23,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SalaryScheduleEntity::class,
         SalarySkipEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -69,6 +72,7 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabase::class.java,
                         "budget.db"
                     )
+                        .addMigrations(MIGRATION_1_2)
                         .addCallback(SeedCallback())
                         .build()
                         .also {
@@ -76,6 +80,36 @@ abstract class AppDatabase : RoomDatabase() {
                             INSTANCE_CONTEXT = appContext
                         }
                 }
+            }
+        }
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `savings_jars` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`note` TEXT NOT NULL, " +
+                        "`targetAmount` INTEGER NOT NULL, " +
+                        "`monthlyAmount` INTEGER NOT NULL, " +
+                        "`targetDate` INTEGER, " +
+                        "`balance` INTEGER NOT NULL, " +
+                        "`archived` INTEGER NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, " +
+                        "`archivedAt` INTEGER)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `savings_goals` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`jarId` INTEGER NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`amount` INTEGER NOT NULL, " +
+                        "`orderIndex` INTEGER NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_savings_goals_jarId` ON `savings_goals` (`jarId`)")
+                db.execSQL("ALTER TABLE `operations` ADD COLUMN `savingsJarId` INTEGER")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_operations_savingsJarId` ON `operations` (`savingsJarId`)")
             }
         }
     }

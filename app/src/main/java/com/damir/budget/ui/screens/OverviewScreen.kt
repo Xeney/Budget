@@ -83,6 +83,7 @@ fun OverviewScreen(
     vm: BudgetViewModel,
     onOpenSettings: () -> Unit,
     onOpenFund: (Long) -> Unit,
+    onOpenJar: (Long) -> Unit,
     onOpenCredit: (Long) -> Unit,
     onOpenPersonDebt: (Long) -> Unit,
     onOpenPlans: (Int) -> Unit
@@ -90,6 +91,7 @@ fun OverviewScreen(
     val operations by vm.operations.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val funds by vm.funds.collectAsStateWithLifecycle()
+    val savingsJars by vm.savingsJars.collectAsStateWithLifecycle()
     val payoutRules by vm.payoutRules.collectAsStateWithLifecycle()
     val credits by vm.credits.collectAsStateWithLifecycle()
     val personDebts by vm.personDebts.collectAsStateWithLifecycle()
@@ -114,8 +116,8 @@ fun OverviewScreen(
     val pendingSalary = remember(salarySchedule, operations, salarySkips, today) {
         pendingSalaryForMonth(salarySchedule, operations, salarySkips, today)
     }
-    val planNeeds = remember(today, funds, payoutRules, operations, credits, personDebts) {
-        OverviewEngine.planNeeds(today, funds, payoutRules, operations, credits, personDebts)
+    val planNeeds = remember(today, funds, payoutRules, operations, credits, personDebts, savingsJars) {
+        OverviewEngine.planNeeds(today, funds, payoutRules, operations, credits, personDebts, savingsJars)
     }
     val planTotal = planNeeds.sumOf { it.amount }
     val paidByRule = remember(operations) { paidPayoutDatesByRule(operations) }
@@ -265,6 +267,7 @@ fun OverviewScreen(
                                     onClick = {
                                         when (need.kind) {
                                             PlanNeedKind.FUND -> onOpenFund(need.refId)
+                                            PlanNeedKind.SAVINGS_JAR -> onOpenJar(need.refId)
                                             PlanNeedKind.CREDIT -> onOpenCredit(need.refId)
                                             PlanNeedKind.PERSON_DEBT -> onOpenPersonDebt(need.refId)
                                         }
@@ -352,7 +355,7 @@ fun OverviewScreen(
                     SectionTitle(
                         text = "Долги",
                         trailing = {
-                            TextButton(onClick = { onOpenPlans(1) }) { Text("Подробнее") }
+                            TextButton(onClick = { onOpenPlans(2) }) { Text("Подробнее") }
                         }
                     )
                     BudgetCard(contentPadding = PaddingValues(vertical = 4.dp)) {
@@ -360,7 +363,7 @@ fun OverviewScreen(
                             title = "Кредиты",
                             value = if (activeCredits.isEmpty()) "нет" else Money.format(creditRemaining),
                             subtitle = if (activeCredits.isEmpty()) "Нет активных кредитов" else "Остаток основного долга",
-                            onClick = { onOpenPlans(1) }
+                            onClick = { onOpenPlans(2) }
                         )
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 16.dp),
@@ -370,7 +373,7 @@ fun OverviewScreen(
                             title = "Я должен людям",
                             value = if (owedByMe == 0L) "нет" else Money.format(owedByMe),
                             subtitle = "Личные долги, которые вы отдаёте",
-                            onClick = { onOpenPlans(2) }
+                            onClick = { onOpenPlans(3) }
                         )
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 16.dp),
@@ -380,7 +383,7 @@ fun OverviewScreen(
                             title = "Мне должны",
                             value = if (owedToMe == 0L) "нет" else Money.format(owedToMe),
                             subtitle = "Деньги, которые вам вернут",
-                            onClick = { onOpenPlans(2) }
+                            onClick = { onOpenPlans(3) }
                         )
                     }
                 }

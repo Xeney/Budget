@@ -12,12 +12,15 @@ import com.damir.budget.data.CategoryEntity
 import com.damir.budget.data.CreditEntity
 import com.damir.budget.data.CreditPaymentEntity
 import com.damir.budget.data.FundEntity
+import com.damir.budget.data.OpKind
 import com.damir.budget.data.OperationEntity
 import com.damir.budget.data.PayoutRuleEntity
 import com.damir.budget.data.PersonDebtEntity
 import com.damir.budget.data.PersonDebtPaymentEntity
 import com.damir.budget.data.SalaryScheduleEntity
 import com.damir.budget.data.SalarySkipEntity
+import com.damir.budget.data.SavingsGoalEntity
+import com.damir.budget.data.SavingsJarEntity
 import com.damir.budget.data.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -42,6 +45,8 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
     val categories: StateFlow<List<CategoryEntity>> = repo.categories.asState(emptyList())
     val operations: StateFlow<List<OperationEntity>> = repo.operations.asState(emptyList())
     val funds: StateFlow<List<FundEntity>> = repo.funds.asState(emptyList())
+    val savingsJars: StateFlow<List<SavingsJarEntity>> = repo.savingsJars.asState(emptyList())
+    val savingsGoals: StateFlow<List<SavingsGoalEntity>> = repo.savingsGoals.asState(emptyList())
     val payoutRules: StateFlow<List<PayoutRuleEntity>> = repo.payoutRules.asState(emptyList())
     val credits: StateFlow<List<CreditEntity>> = repo.credits.asState(emptyList())
     val creditPayments: StateFlow<List<CreditPaymentEntity>> = repo.creditPayments.asState(emptyList())
@@ -55,8 +60,8 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
         .map { ops -> ops.sumOf { it.freeDelta } }
         .asState(0L)
 
-    val totalReserved: StateFlow<Long> = combine(funds, credits, personDebts) { f, c, d ->
-        f.sumOf { it.balance } + c.sumOf { it.reserved } + d.sumOf { it.reserved }
+    val totalReserved: StateFlow<Long> = combine(funds, savingsJars, credits, personDebts) { f, j, c, d ->
+        f.sumOf { it.balance } + j.sumOf { it.balance } + c.sumOf { it.reserved } + d.sumOf { it.reserved }
     }.asState(0L)
 
     val totalMoney: StateFlow<Long> = combine(freeBalance, totalReserved) { free, reserved ->
@@ -67,7 +72,7 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
     val plansTab: StateFlow<Int> = _plansTab.asStateFlow()
 
     fun setPlansTab(tab: Int) {
-        _plansTab.value = tab.coerceIn(0, 2)
+        _plansTab.value = tab.coerceIn(0, 3)
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -85,6 +90,18 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
                 NotificationManagerCompat.from(getApplication()).cancelAll()
             }
         }
+    }
+
+    fun setDailyExpenseKinds(kinds: Set<OpKind>) {
+        viewModelScope.launch(Dispatchers.IO) { settingsRepo.setDailyExpenseKinds(kinds) }
+    }
+
+    fun setDailyIncomeKinds(kinds: Set<OpKind>) {
+        viewModelScope.launch(Dispatchers.IO) { settingsRepo.setDailyIncomeKinds(kinds) }
+    }
+
+    fun resetDailyKinds() {
+        viewModelScope.launch(Dispatchers.IO) { settingsRepo.resetDailyKinds() }
     }
 
     suspend fun <T> io(block: suspend () -> T): Result<T> =
@@ -109,5 +126,12 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
         val resolver = getApplication<Application>().contentResolver
         val stream = resolver.openOutputStream(uri, "wt") ?: error("Не удалось открыть файл для записи")
         stream.use { it.write(csv.toByteArray(Charsets.UTF_8)) }
+    }
+
+    suspend fun exportHistoryTo(uri: Uri, from: java.time.LocalDate, to: java.time.LocalDate): Result<Unit> = io {
+        val markdown = repo.exportHistoryMarkdown(from, to)
+        val resolver = getApplication<Application>().contentResolver
+        val stream = resolver.openOutputStream(uri, "wt") ?: error("Не удалось открыть файл для записи")
+        stream.use { it.write(markdown.toByteArray(Charsets.UTF_8)) }
     }
 }

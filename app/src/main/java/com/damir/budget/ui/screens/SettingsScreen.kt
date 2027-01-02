@@ -78,6 +78,7 @@ import com.damir.budget.domain.SalaryEngine
 import com.damir.budget.domain.pendingSalaryForMonth
 import com.damir.budget.domain.toDomain
 import com.damir.budget.ui.BudgetViewModel
+import com.damir.budget.ui.dialogs.HistoryExportSheet
 import com.damir.budget.ui.dialogs.UpdateDialog
 import com.damir.budget.ui.theme.accentPreviewColor
 import com.damir.budget.ui.components.AppTextField
@@ -99,6 +100,10 @@ private data class CategoryEditTarget(val existing: CategoryEntity?, val type: C
 fun SettingsScreen(vm: BudgetViewModel, onBack: () -> Unit) {
     val categories by vm.categories.collectAsStateWithLifecycle()
     val operations by vm.operations.collectAsStateWithLifecycle()
+    val funds by vm.funds.collectAsStateWithLifecycle()
+    val savingsJars by vm.savingsJars.collectAsStateWithLifecycle()
+    val credits by vm.credits.collectAsStateWithLifecycle()
+    val personDebts by vm.personDebts.collectAsStateWithLifecycle()
     val salarySchedule by vm.salarySchedule.collectAsStateWithLifecycle()
     val salarySkips by vm.salarySkips.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -111,6 +116,8 @@ fun SettingsScreen(vm: BudgetViewModel, onBack: () -> Unit) {
     var notifAllowed by remember { mutableStateOf(notificationsAllowed(context)) }
     var importUri by remember { mutableStateOf<Uri?>(null) }
     var categoryDialog by remember { mutableStateOf<CategoryEditTarget?>(null) }
+    var showHistoryExport by remember { mutableStateOf(false) }
+    var pendingHistoryRange by remember { mutableStateOf<Pair<LocalDate, LocalDate>?>(null) }
     val updateRepository = remember { UpdateRepository() }
     val currentVersion = remember { BuildConfig.VERSION_NAME.removeSuffix("-debug") }
     var checkingUpdates by remember { mutableStateOf(false) }
@@ -144,6 +151,18 @@ fun SettingsScreen(vm: BudgetViewModel, onBack: () -> Unit) {
                 )
             }
         }
+    }
+    val createHistoryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val range = pendingHistoryRange
+        if (uri != null && range != null) {
+            scope.launch {
+                val res = vm.exportHistoryTo(uri, range.first, range.second)
+                snackbar.showSnackbar(
+                    if (res.isSuccess) "История для ИИ сохранена" else res.exceptionOrNull()?.message ?: "Не удалось сохранить историю"
+                )
+            }
+        }
+        pendingHistoryRange = null
     }
 
     LaunchedEffect(Unit) {
@@ -374,6 +393,25 @@ fun SettingsScreen(vm: BudgetViewModel, onBack: () -> Unit) {
                         onClick = { createCsvLauncher.launch("budget-operations-${today}.csv") },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "История для ИИ",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Один документ Markdown за выбранный период: все операции с комментариями, фонды, копилки, кредиты, долги и зарплата. Удобно загрузить в ИИ для финансового разбора.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    SecondaryButton(
+                        text = "Выгрузить историю для ИИ (Markdown)",
+                        onClick = { showHistoryExport = true },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
 
@@ -428,6 +466,22 @@ fun SettingsScreen(vm: BudgetViewModel, onBack: () -> Unit) {
             release = release,
             currentVersion = currentVersion,
             onDismiss = { updateRelease = null }
+        )
+    }
+
+    if (showHistoryExport) {
+        HistoryExportSheet(
+            operations = operations,
+            fundsCount = funds.size,
+            jarsCount = savingsJars.size,
+            creditsCount = credits.size,
+            debtsCount = personDebts.size,
+            onDismiss = { showHistoryExport = false },
+            onExport = { from, to ->
+                pendingHistoryRange = from to to
+                showHistoryExport = false
+                createHistoryLauncher.launch("budget-history-${from}_${to}.md")
+            }
         )
     }
 

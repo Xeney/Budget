@@ -47,6 +47,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.damir.budget.data.CreditEntity
 import com.damir.budget.data.FundEntity
 import com.damir.budget.data.PersonDebtEntity
+import com.damir.budget.data.SavingsGoalEntity
+import com.damir.budget.data.SavingsJarEntity
 import com.damir.budget.domain.CreditEngine
 import com.damir.budget.domain.Dates
 import com.damir.budget.domain.DebtDirection
@@ -54,6 +56,8 @@ import com.damir.budget.domain.FundEngine
 import com.damir.budget.domain.FundPlan
 import com.damir.budget.domain.Money
 import com.damir.budget.domain.PersonDebtEngine
+import com.damir.budget.domain.SavingsEngine
+import com.damir.budget.domain.SavingsJarPlan
 import com.damir.budget.domain.paidPayoutDatesByRule
 import com.damir.budget.domain.toSpec
 import com.damir.budget.ui.BudgetViewModel
@@ -67,6 +71,7 @@ import com.damir.budget.ui.components.SegmentedTabs
 import com.damir.budget.ui.dialogs.CreditFormSheet
 import com.damir.budget.ui.dialogs.FundEditSheet
 import com.damir.budget.ui.dialogs.PersonDebtFormSheet
+import com.damir.budget.ui.dialogs.SavingsJarEditSheet
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -76,10 +81,13 @@ import kotlin.math.roundToInt
 fun PlansScreen(
     vm: BudgetViewModel,
     onOpenFund: (Long) -> Unit,
+    onOpenJar: (Long) -> Unit,
     onOpenCredit: (Long) -> Unit,
     onOpenPersonDebt: (Long) -> Unit
 ) {
     val funds by vm.funds.collectAsStateWithLifecycle()
+    val savingsJars by vm.savingsJars.collectAsStateWithLifecycle()
+    val savingsGoals by vm.savingsGoals.collectAsStateWithLifecycle()
     val payoutRules by vm.payoutRules.collectAsStateWithLifecycle()
     val credits by vm.credits.collectAsStateWithLifecycle()
     val personDebts by vm.personDebts.collectAsStateWithLifecycle()
@@ -89,14 +97,15 @@ fun PlansScreen(
     val snackbar = remember { SnackbarHostState() }
 
     val requestedTab by vm.plansTab.collectAsStateWithLifecycle()
-    val pagerState = rememberPagerState(initialPage = requestedTab.coerceIn(0, 2), pageCount = { 3 })
-    var tab by remember { mutableStateOf(requestedTab.coerceIn(0, 2)) }
+    val pagerState = rememberPagerState(initialPage = requestedTab.coerceIn(0, 3), pageCount = { 4 })
+    var tab by remember { mutableStateOf(requestedTab.coerceIn(0, 3)) }
     var showFundForm by remember { mutableStateOf(false) }
+    var showJarForm by remember { mutableStateOf(false) }
     var showCreditForm by remember { mutableStateOf(false) }
     var showPersonForm by remember { mutableStateOf(false) }
 
     LaunchedEffect(requestedTab) {
-        val target = requestedTab.coerceIn(0, 2)
+        val target = requestedTab.coerceIn(0, 3)
         tab = target
         if (pagerState.currentPage != target) {
             pagerState.animateScrollToPage(target)
@@ -119,9 +128,9 @@ fun PlansScreen(
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            ScreenHeader(title = "Планы", subtitle = "Фонды, кредиты и долги людям")
+            ScreenHeader(title = "Планы", subtitle = "Фонды, копилка, кредиты и долги людям")
             SegmentedTabs(
-                options = listOf("Фонды", "Кредиты", "Людям"),
+                options = listOf("Фонды", "Копилка", "Кредиты", "Людям"),
                 selectedIndex = tab,
                 onSelect = { page ->
                     tab = page
@@ -146,7 +155,15 @@ fun PlansScreen(
                         onOpenFund = onOpenFund,
                         onCreateFund = { showFundForm = true }
                     )
-                    1 -> CreditsPage(
+                    1 -> JarsPage(
+                        jars = savingsJars,
+                        goals = savingsGoals,
+                        operations = operations,
+                        today = today,
+                        onOpenJar = onOpenJar,
+                        onCreateJar = { showJarForm = true }
+                    )
+                    2 -> CreditsPage(
                         activeCredits = activeCredits,
                         closedCredits = closedCredits,
                         today = today,
@@ -178,7 +195,8 @@ fun PlansScreen(
                 .clickable {
                     when (tab) {
                         0 -> showFundForm = true
-                        1 -> showCreditForm = true
+                        1 -> showJarForm = true
+                        2 -> showCreditForm = true
                         else -> showPersonForm = true
                     }
                 }
@@ -188,7 +206,8 @@ fun PlansScreen(
                     Icons.Rounded.Add,
                     contentDescription = when (tab) {
                         0 -> "Добавить фонд"
-                        1 -> "Добавить кредит"
+                        1 -> "Добавить копилку"
+                        2 -> "Добавить кредит"
                         else -> "Добавить долг"
                     },
                     modifier = Modifier.size(28.dp)
@@ -212,6 +231,19 @@ fun PlansScreen(
             onDismiss = { showFundForm = false },
             onSave = { name, note, payouts ->
                 vm.io { vm.repo.createFund(name, note, payouts) }.map { }
+            }
+        )
+    }
+
+    if (showJarForm) {
+        SavingsJarEditSheet(
+            jar = null,
+            existingGoals = emptyList(),
+            onDismiss = { showJarForm = false },
+            onSave = { name, note, target, monthly, targetDate, goals ->
+                vm.io {
+                    vm.repo.createSavingsJar(name, note, target, monthly, targetDate, goals)
+                }.map { }
             }
         )
     }
@@ -293,6 +325,145 @@ private fun FundsPage(
                         .fillMaxWidth()
                         .padding(vertical = 5.dp)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun JarsPage(
+    jars: List<SavingsJarEntity>,
+    goals: List<SavingsGoalEntity>,
+    operations: List<com.damir.budget.data.OperationEntity>,
+    today: LocalDate,
+    onOpenJar: (Long) -> Unit,
+    onCreateJar: () -> Unit
+) {
+    val active = jars.filter { !it.archived }
+    val archived = jars.filter { it.archived }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 108.dp)
+    ) {
+        if (active.isEmpty() && archived.isEmpty()) {
+            item {
+                BudgetCard(contentPadding = PaddingValues(0.dp), modifier = Modifier.fillMaxWidth()) {
+                    EmptyState(
+                        title = "Копилка с целями",
+                        text = "Поставьте общую цель — например, 100 000 ₽ на отпуск, — укажите, сколько откладывать в месяц, и добавьте цели: билеты, жильё, еда, развлечения. Деньги распределятся между ними автоматически.",
+                        actionLabel = "Создать копилку",
+                        onAction = onCreateJar
+                    )
+                }
+            }
+        } else {
+            if (active.isEmpty()) {
+                item {
+                    BudgetCard(contentPadding = PaddingValues(16.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            "Активных копилок нет. Создайте новую или верните копилку из архива.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            items(active, key = { "jar-${it.id}" }) { jar ->
+                val jarGoals = goals.filter { it.jarId == jar.id }
+                val plan = remember(jar, jarGoals, operations, today) {
+                    SavingsEngine.plan(jar, jarGoals, operations, today)
+                }
+                JarListCard(
+                    jar = jar,
+                    plan = plan,
+                    onClick = { onOpenJar(jar.id) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 5.dp)
+                )
+            }
+            if (archived.isNotEmpty()) {
+                item { GroupLabel("Архив") }
+                items(archived, key = { "jar-archived-${it.id}" }) { jar ->
+                    val jarGoals = goals.filter { it.jarId == jar.id }
+                    val plan = remember(jar, jarGoals, operations, today) {
+                        SavingsEngine.plan(jar, jarGoals, operations, today)
+                    }
+                    JarListCard(
+                        jar = jar,
+                        plan = plan,
+                        onClick = { onOpenJar(jar.id) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JarListCard(
+    jar: SavingsJarEntity,
+    plan: SavingsJarPlan,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BudgetCard(modifier = modifier, onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(jar.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (jar.note.isNotBlank()) {
+                    Text(
+                        jar.note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                MoneyText(Money.format(plan.balance), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "из ${Money.format(plan.target)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        ProgressLine(progress = plan.progress)
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "${(plan.progress * 100f).roundToInt()}% · " + when {
+                        plan.overTarget > 0L -> "сверх цели ${Money.format(plan.overTarget)}"
+                        plan.remaining > 0L -> "осталось ${Money.format(plan.remaining)}"
+                        else -> "цель достигнута"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (plan.reached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (plan.reached) FontWeight.Medium else FontWeight.Normal
+                )
+                if (jar.monthlyAmount > 0L) {
+                    Text(
+                        "В месяц ${Money.format(jar.monthlyAmount)}" +
+                            if (plan.depositedThisMonth > 0L) " · в этом месяце ${Money.format(plan.depositedThisMonth)}" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (jar.archived) {
+                Badge("В архиве", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+            } else if (plan.reached) {
+                Badge("Цель достигнута")
             }
         }
     }
